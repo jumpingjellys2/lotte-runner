@@ -2397,7 +2397,6 @@ function buildResultCard(win){
   const spr=(character==='male'?ART.playerM:ART.playerF);
   const img=win?spr.cheer[0]:spr.hurt[0];
   const sc=9, dw=img.width*sc, dh=img.height*sc;
-  R(g,'rgba(34,49,127,0.06)', Math.round(CW/2-160), py+286, 320, 320);
   g.drawImage(img, Math.round(CW/2-dw/2), py+272, dw, dh);
   // 칭호
   g.fillStyle='#8b8398'; g.font='700 22px Galmuri11, monospace';
@@ -2423,10 +2422,10 @@ function buildResultCard(win){
   g.fillStyle='#6d6580'; g.font='700 24px Galmuri11, monospace';
   g.fillText(resultStamp(), CW/2, py+940);
   // 제품 한 줄
-  const keys=['canCider','saero','milkis','tams','letsbe'];
-  let total=0; keys.forEach(k=>{ total+=ART.ents[k].width*3+18; });
+  const keys=['canCider','saero','milkis','tams','letsbe','hot6'];
+  let total=0; keys.forEach(k=>{ total+=ART.ents[k].width*3+16; });
   let x0=CW/2-total/2;
-  keys.forEach(k=>{ const im=ART.ents[k]; g.drawImage(im, Math.round(x0), py+1010-im.height*3+96, im.width*3, im.height*3); x0+=im.width*3+18; });
+  keys.forEach(k=>{ const im=ART.ents[k]; g.drawImage(im, Math.round(x0), py+1030-im.height*3, im.width*3, im.height*3); x0+=im.width*3+16; });
   // 푸터
   g.fillStyle=PAL.navy; g.font='700 26px Galmuri11, monospace';
   g.fillText('LOTTE CHILSUNG · 잠실 출근 러너', CW/2, py+1130);
