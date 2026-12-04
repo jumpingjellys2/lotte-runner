@@ -2478,9 +2478,9 @@ function saveResult(){
     try{ card.toBlob((b)=>{ fallback(b?URL.createObjectURL(b):card.toDataURL('image/png')); },'image/png'); }
     catch(err){ fallback(card.toDataURL('image/png')); }
   };
-  try{
-    card.toBlob((blob)=>{
-      if(!blob){ fallback(card.toDataURL('image/png')); return; }
+  const deliver=(blob)=>{
+    if(!blob){ fallback(card.toDataURL('image/png')); return; }
+    try{
       const file=new File([blob],name,{type:'image/png'});
       if(navigator.canShare && navigator.share && navigator.canShare({files:[file]})){
         navigator.share({files:[file],title:'잠실 출근 러너',text:win?'오늘 18:00 칼퇴 성공!':'오늘도 야근 확정…'})
@@ -2488,8 +2488,11 @@ function saveResult(){
           .catch((err)=>{ if(err && err.name==='AbortError') return; fallback(URL.createObjectURL(blob)); });
         return;
       }
-      fallback(URL.createObjectURL(blob));
-    },'image/png');
+    }catch(err){ /* 공유 미지원·차단 → 다운로드로 */ }
+    fallback(URL.createObjectURL(blob));
+  };
+  try{
+    card.toBlob((blob)=>{ deliver(blob); },'image/png');
   }catch(err){ blobFallback(); }
 }
 
