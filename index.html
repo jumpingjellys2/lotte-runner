@@ -2333,13 +2333,13 @@ function drawEnding(win){
   // 결과 저장(오프스크린 캔버스 → 공유/다운로드)
   const rw=w-36;
   const sbx2=x+18, sby2=y+h-90;
-  pixelButton(sbx2,sby2,rw,28,'결과 저장하기',hot,false,PB.pink);
+  pixelButton(sbx2,sby2,0,rw,28,'결과 저장하기',hot,false,PB.pink);
   hot.push({id:'save',x:sbx2,y:sby2,w:rw,h:28});
   // 다시 하기 / 타이틀로
   const hw2=Math.floor((rw-8)/2), ry2=sby2+36;
-  pixelButton(sbx2,ry2,hw2,26,win?'다시 하기':'재도전',hot);
+  pixelButton(sbx2,ry2,0,hw2,26,win?'다시 하기':'재도전',hot,false,PB.green);
   hot.push({id:'restart',x:sbx2,y:ry2,w:hw2,h:26});
-  pixelButton(sbx2+hw2+8,ry2,hw2,26,'타이틀로',hot,false,PB.cream);
+  pixelButton(sbx2+hw2+8,ry2,0,hw2,26,'타이틀로',hot,false,PB.cream);
   hot.push({id:'title',x:sbx2+hw2+8,y:ry2,w:hw2,h:26});
   // 창 닫기(✕) = 타이틀로
   hot.push({id:'closeWin',x:x+6,y:y+6,w:26,h:20});
@@ -2516,9 +2516,9 @@ function render(){
       text('일시정지',W/2,py+9,10,'#ffffff','center');
       text('잠시 숨 고르는 중',W/2,py+34,7,'#6d6580','center');
       const bw=pw-40, bx=px+20;
-      pixelButton(bx,py+50,bw,28,'계속하기',hot);
+      pixelButton(bx,py+50,0,bw,28,'계속하기',hot,false,PB.green);
       hot.push({id:'resume',x:bx,y:py+50,w:bw,h:28});
-      pixelButton(bx,py+84,bw,28,'끝내기 · 타이틀로',hot,false,PB.pink);
+      pixelButton(bx,py+84,0,bw,28,'끝내기 · 타이틀로',hot,false,PB.pink);
       hot.push({id:'quit',x:bx,y:py+84,w:bw,h:28});
       hot.push({id:'resumeBg',x:0,y:0,w:W,h:H});
     }
