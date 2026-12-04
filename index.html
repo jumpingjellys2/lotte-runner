@@ -2258,7 +2258,9 @@ function pixelButton(x,y,shadow,bw,bh,label,hits,small,pal){
   R(ctx,pal.light,x+3,y+3,bw-6,1);
   R(ctx,pal.mid,x+3,y+bh-4,bw-6,2);
   R(ctx,pal.dark,x+4,y+bh-2,bw-8,1);
-  const fs=small?7:clamp(Math.round(bh*0.42),8,14);
+  let fs=small?7:clamp(Math.round(bh*0.42),8,14);
+  const fit=Math.floor((bw-10)/Math.max(1,label.length));
+  if(fit<fs) fs=Math.max(6,fit);
   text(label,x+bw/2+1,y+bh/2-fs/2+1,fs,pal.shade,'center');
   text(label,x+bw/2,y+bh/2-fs/2,fs,pal.face,'center');
 }
