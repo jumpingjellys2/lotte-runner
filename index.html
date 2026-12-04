@@ -2736,7 +2736,7 @@ window.LR={
   resultCardCanvas(win){ return buildResultCard(win===undefined?(state==='win'):!!win); },
   toastCount(){ return toasts.length; },
   feverNow(){ return fever; },
-  boost(sec){ fever=clamp(sec||5,0,5); },
+  boost(sec){ fever=clamp(sec===undefined?5:sec,0,5); },
   item(t,x,h){ spawnShot(t,x,h); },
   obsCount(){ return ents.filter(e=>e.kind==='obs').length; },
   fizzTest(){
