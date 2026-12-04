@@ -95,7 +95,7 @@ const Sfx = {
       this.master.connect(this.ac.destination);
     }catch(e){}
   },
-  resume(){ try{ if(this.ac && this.ac.state==='suspended') this.ac.resume(); }catch(e){} },
+  resume(){ try{ if(this.ac && this.ac.state==='suspended'){ const p=this.ac.resume(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){} },
   tone(f0,f1,dur,type='square',vol=0.5,delay=0){
     if(!this.ac || this.muted) return;
     try{
@@ -1079,28 +1079,23 @@ function buildEntities(){
       for(let r=0;r<5;r++){ const row=gl[r]; for(let c=0;c<row.length;c++) if(row[c]==='1') g.fillRect(cx+c*sc,y+r*sc,sc,sc); }
       cx+=gl[0].length*sc+TGAP*sc; } };
   const txtC=(g,s,w,y,col,sc)=>txt(g,s,Math.floor((w-txtW(s,sc))/2),y,col,sc);
-  // 한글 라벨: Galmuri를 작은 크기로 그린 뒤 알파를 1비트로 정리해 픽셀 아트에 그대로 새김
-  const pixelText=(str,size)=>{
-    const t=mk(size*(str.length+1)+8, size+10), tg=t.getContext('2d');
-    tg.font='700 '+size+'px Galmuri11, "DungGeunMo", monospace';
-    tg.fillStyle='#000'; tg.textBaseline='top';
-    tg.fillText(str,0,0);
-    const d=tg.getImageData(0,0,t.width,t.height).data;
-    let minx=t.width, maxx=-1, miny=t.height, maxy=-1;
-    for(let y=0;y<t.height;y++) for(let x=0;x<t.width;x++){
-      if(d[(y*t.width+x)*4+3]>110){ if(x<minx)minx=x; if(x>maxx)maxx=x; if(y<miny)miny=y; if(y>maxy)maxy=y; }
-    }
-    if(maxx<0) return {w:0,h:0,draw:function(){}};
-    return {
-      w:maxx-minx+1, h:maxy-miny+1,
-      draw:function(g,x,y,col){
-        g.fillStyle=col;
-        for(let yy=miny;yy<=maxy;yy++) for(let xx=minx;xx<=maxx;xx++){
-          if(d[(yy*t.width+xx)*4+3]>110) g.fillRect(x+xx-minx, y+yy-miny, 1, 1);
-        }
-      }
-    };
-  };
+  // 한글 '새로' — OS·브라우저 폰트 렌더링에 전혀 의존하지 않는 순수 1px 획 픽셀 맵 (18×10)
+  // (fillText로 그리면 iOS 사파리에서는 폰트 폴백·안티에일리어싱 때문에 획이 뭉쳐 검은 덩어리가 됩니다)
+  const WORD_SAERO=[
+    '......#.#.########',
+    '..#...#.#........#',
+    '..#...#.#.########',
+    '..#...#.#.#.......',
+    '.#.#..###.########',
+    '#...#.#.#.........',
+    '#...#.#.#.........',
+    '#...#.#.#....#....',
+    '......#.#....#....',
+    '......#.#.########'
+  ];
+  const pixWord=(g,rows,x,y,col)=>{ g.fillStyle=col;
+    for(let r=0;r<rows.length;r++){ const row=rows[r];
+      for(let c=0;c<row.length;c++) if(row[c]==='#') g.fillRect(x+c,y+r,1,1); } };
   // 캔 실루엣: 위아래 은색 림 + 본체(왼쪽 하이라이트 / 오른쪽 음영)
   const canBody=(g,w,h,c)=>{
     R(g,c.rimD,3,0,w-6,1); R(g,c.rim,1,1,w-2,1); R(g,c.rimD,0,2,w,1);
@@ -1132,9 +1127,8 @@ function buildEntities(){
       R(g,glass,a,y,b-a,1); R(g,glassD,a,y,1,1); R(g,glassL,b-1,y,1,1); }
     R(g,'#ffffff',2,12,20,12);
     R(g,'#ffffff',3,11,18,1); R(g,'#ffffff',3,24,18,1);
-    const kLabel=pixelText('새로',10);
-    kLabel.draw(g, 2+Math.round((20-kLabel.w)/2), 13, '#1b2a38');
-    R(g,'#4fcdb6',2+Math.round((20-kLabel.w)/2), 22, kLabel.w, 1);
+    pixWord(g,WORD_SAERO,3,12,'#1b2a38');
+    R(g,'#4fcdb6',3,23,18,1);
   }), '#1a3a34');
   // 밀키스 — 연하늘 캔 + 흰 구름 + 남색 MILKIS + 흰 띠
   E.milkis = outline(sprite(22,30,g=>{
