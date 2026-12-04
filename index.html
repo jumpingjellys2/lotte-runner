@@ -1079,6 +1079,28 @@ function buildEntities(){
       for(let r=0;r<5;r++){ const row=gl[r]; for(let c=0;c<row.length;c++) if(row[c]==='1') g.fillRect(cx+c*sc,y+r*sc,sc,sc); }
       cx+=gl[0].length*sc+TGAP*sc; } };
   const txtC=(g,s,w,y,col,sc)=>txt(g,s,Math.floor((w-txtW(s,sc))/2),y,col,sc);
+  // 한글 라벨: Galmuri를 작은 크기로 그린 뒤 알파를 1비트로 정리해 픽셀 아트에 그대로 새김
+  const pixelText=(str,size)=>{
+    const t=mk(size*(str.length+1)+8, size+10), tg=t.getContext('2d');
+    tg.font='700 '+size+'px Galmuri11, "DungGeunMo", monospace';
+    tg.fillStyle='#000'; tg.textBaseline='top';
+    tg.fillText(str,0,0);
+    const d=tg.getImageData(0,0,t.width,t.height).data;
+    let minx=t.width, maxx=-1, miny=t.height, maxy=-1;
+    for(let y=0;y<t.height;y++) for(let x=0;x<t.width;x++){
+      if(d[(y*t.width+x)*4+3]>110){ if(x<minx)minx=x; if(x>maxx)maxx=x; if(y<miny)miny=y; if(y>maxy)maxy=y; }
+    }
+    if(maxx<0) return {w:0,h:0,draw:function(){}};
+    return {
+      w:maxx-minx+1, h:maxy-miny+1,
+      draw:function(g,x,y,col){
+        g.fillStyle=col;
+        for(let yy=miny;yy<=maxy;yy++) for(let xx=minx;xx<=maxx;xx++){
+          if(d[(yy*t.width+xx)*4+3]>110) g.fillRect(x+xx-minx, y+yy-miny, 1, 1);
+        }
+      }
+    };
+  };
   // 캔 실루엣: 위아래 은색 림 + 본체(왼쪽 하이라이트 / 오른쪽 음영)
   const canBody=(g,w,h,c)=>{
     R(g,c.rimD,3,0,w-6,1); R(g,c.rim,1,1,w-2,1); R(g,c.rimD,0,2,w,1);
@@ -1108,10 +1130,11 @@ function buildEntities(){
     span[28]=[2,22]; span[29]=[4,20]; span[30]=[8,16];
     for(let y=6;y<=30;y++){ const s=span[y]; if(!s) continue; const a=s[0], b=s[1];
       R(g,glass,a,y,b-a,1); R(g,glassD,a,y,1,1); R(g,glassL,b-1,y,1,1); }
-    R(g,'#ffffff',2,13,20,10);
-    R(g,'#ffffff',3,12,18,1); R(g,'#ffffff',3,23,18,1);
-    txtC(g,'SAERO',24,14,'#1b2a38');
-    R(g,'#1b2a38',4,20,16,1); R(g,'#1b2a38',7,21,10,1);
+    R(g,'#ffffff',2,12,20,12);
+    R(g,'#ffffff',3,11,18,1); R(g,'#ffffff',3,24,18,1);
+    const kLabel=pixelText('새로',10);
+    kLabel.draw(g, 2+Math.round((20-kLabel.w)/2), 14, '#1b2a38');
+    R(g,'#4fcdb6',2+Math.round((20-kLabel.w)/2), 22, kLabel.w, 1);
   }), '#1a3a34');
   // 밀키스 — 연하늘 캔 + 흰 구름 + 남색 MILKIS + 흰 띠
   E.milkis = outline(sprite(22,30,g=>{
@@ -2789,7 +2812,7 @@ window.LR={
     g.fillText('LOTTE CHILSUNG LINE-UP', CW-320, 44);
     const items=[
       ['canCider','칠성사이다','+300 · 주변 장애물 거품 제거!','초록 캔 · 흰 별 · CIDER 레터링'],
-      ['saero','새로','+250 · 깔끔 보너스','투명 병 · 흰 라벨 · SAERO 레터링'],
+      ['saero','새로','+250 · 깔끔 보너스','투명 병 · 흰 라벨 · 한글 \'새로\' 레터링'],
       ['milkis','밀키스','+200 · 하트 +1','연하늘 캔 · 흰 구름 · MILKIS 레터링'],
       ['tams','탐스 제로','+200 · 제로 보너스','주황 캔 · TAMS / ZERO 레터링'],
       ['letsbe','레쓰비','+220 · 카페인 부스트','파란 캔 · LET\'S BE / MILD 레터링'],
