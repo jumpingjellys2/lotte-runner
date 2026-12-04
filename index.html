@@ -2514,7 +2514,7 @@ function render(){
       notch(ctx,px+2,py+2,pw-4,ph-4,PAL.blue,3);
       notch(ctx,px+4,py+4,pw-8,24,PAL.pink,2);
       text('일시정지',W/2,py+9,10,'#ffffff','center');
-      text('잠시 숨 고르는 중',W/2,py+34,7,'#6d6580','center');
+      text('잠시 숨 고르는 중',W/2,py+34,7,'#bcd4ff','center');
       const bw=pw-40, bx=px+20;
       pixelButton(bx,py+50,0,bw,28,'계속하기',hot,false,PB.green);
       hot.push({id:'resume',x:bx,y:py+50,w:bw,h:28});
@@ -2736,6 +2736,8 @@ window.LR={
   resultCardCanvas(win){ return buildResultCard(win===undefined?(state==='win'):!!win); },
   toastCount(){ return toasts.length; },
   feverNow(){ return fever; },
+  boost(sec){ fever=clamp(sec||5,0,5); },
+  item(t,x,h){ spawnShot(t,x,h); },
   obsCount(){ return ents.filter(e=>e.kind==='obs').length; },
   fizzTest(){
     ents=ents.filter(e=>e.kind!=='obs');
@@ -2796,8 +2798,11 @@ window.LR={
       ['star','초록 별','+100 · 진행 보너스','칠성 그린 스타']
     ];
     const cols=4, cw=(CW-96)/cols, ch=316, top=96;
+    const lastRow=items.length%cols, lastRowCount=lastRow||cols;
     items.forEach(([key,name,buff,note],i)=>{
-      const cx=48+(i%cols)*cw, cy=top+Math.floor(i/cols)*ch;
+      const row=Math.floor(i/cols), inRow=i%cols;
+      const rowItems=(row===Math.floor((items.length-1)/cols))?lastRowCount:cols;
+      const cx=48+((i%cols)+(cols-rowItems)/2)*cw, cy=top+Math.floor(i/cols)*ch;
       g.fillStyle='rgba(34,49,127,0.05)'; g.fillRect(cx+4,cy+4,cw-18,ch-18);
       g.strokeStyle='rgba(34,49,127,0.10)'; g.strokeRect(cx+4.5,cy+4.5,cw-18,ch-18);
       const img=ART.ents[key];
