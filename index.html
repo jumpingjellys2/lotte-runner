@@ -83,9 +83,10 @@ function outline(src,color='#101a2e'){
 
 /* ---------- audio ---------- */
 const Sfx = {
-  ac:null, master:null, muted:false,
+  ac:null, master:null, muted:false, voices:0,
   init(){
-    if(this.ac) return;
+    // iOS 사파리는 오디오가 인터럽트·종료될 수 있다 → 닫힌 컨텍스트는 새로 만든다
+    try{ if(this.ac && this.ac.state!=='closed') return; }catch(e){ this.ac=null; }
     try{
       const AC = window.AudioContext||window.webkitAudioContext;
       if(!AC) return;
@@ -93,13 +94,23 @@ const Sfx = {
       this.master = this.ac.createGain();
       this.master.gain.value = 0.2;
       this.master.connect(this.ac.destination);
-    }catch(e){}
+      this.voices = 0;
+    }catch(e){ this.ac=null; }
   },
-  resume(){ try{ if(this.ac && this.ac.state==='suspended'){ const p=this.ac.resume(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){} },
+  _claim(){
+    // 인터럽트로 currentTime이 멈춘 동안 노드가 무한정 쌓여 탭이 죽는 것을 막는 상한
+    if((this.voices|0)>=28) return false;
+    this.voices=(this.voices|0)+1; return true;
+  },
+  _release(){ this.voices=Math.max(0,(this.voices|0)-1); },
+  resume(){ try{ if(this.ac && (this.ac.state==='suspended'||this.ac.state==='interrupted')){ const p=this.ac.resume(); if(p&&p.catch) p.catch(()=>{}); } }catch(e){} },
   tone(f0,f1,dur,type='square',vol=0.5,delay=0){
     if(!this.ac || this.muted) return;
+    if(this.ac.state==='closed') return;
+    if(!isFinite(f0)||!isFinite(f1)||!isFinite(dur)||dur<=0) return;
+    if(!this._claim()) return;
     try{
-      const t0 = this.ac.currentTime + delay;
+      const t0 = this.ac.currentTime + (isFinite(delay)?delay:0);
       const o = this.ac.createOscillator(), g = this.ac.createGain();
       o.type = type;
       o.frequency.setValueAtTime(f0,t0);
@@ -108,23 +119,28 @@ const Sfx = {
       g.gain.exponentialRampToValueAtTime(vol,t0+0.012);
       g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
       o.connect(g); g.connect(this.master);
+      o.onended=()=>{ this._release(); };
       o.start(t0); o.stop(t0+dur+0.02);
-    }catch(e){}
+    }catch(e){ this._release(); }
   },
   noise(dur,vol=0.35,delay=0){
     if(!this.ac || this.muted) return;
+    if(this.ac.state==='closed') return;
+    if(!isFinite(dur)||dur<=0||dur>1.5) return;
+    if(!this._claim()) return;
     try{
-      const t0=this.ac.currentTime+delay;
+      const t0=this.ac.currentTime+(isFinite(delay)?delay:0);
       const n=this.ac.createBufferSource();
-      const buf=this.ac.createBuffer(1,this.ac.sampleRate*dur,this.ac.sampleRate);
+      const buf=this.ac.createBuffer(1,Math.max(1,Math.floor(this.ac.sampleRate*dur)),this.ac.sampleRate);
       const d=buf.getChannelData(0);
       for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
       n.buffer=buf;
       const g=this.ac.createGain();
       g.gain.setValueAtTime(vol,t0);
       g.gain.exponentialRampToValueAtTime(0.0001,t0+dur);
+      n.onended=()=>{ this._release(); };
       n.connect(g); g.connect(this.master); n.start(t0);
-    }catch(e){}
+    }catch(e){ this._release(); }
   },
   jump(){ this.tone(420,760,0.12,'square',0.35); },
   dbl(){ this.tone(680,1040,0.12,'triangle',0.32); this.tone(1040,1400,0.10,'square',0.18,0.05); },
@@ -1211,19 +1227,29 @@ function layout(){
   LAY.hud = {x:Math.round(W/2-hudW/2),y:5,w:hudW,h:compact?44:46};
   LAY.hudBarY = LAY.hud.y + 15;
 }
+let sizedOnce=false, lastVW=0, lastVH=0, lastDPR=0;
 function resize(){
-  const vw = window.innerWidth, vh = window.innerHeight;
-  DPR = Math.min(window.devicePixelRatio||1, 2);
+  let vw=0, vh=0;
+  try{ vw=Math.floor(window.innerWidth||0); vh=Math.floor(window.innerHeight||0); }catch(e){}
+  if(!isFinite(vw)||!isFinite(vh)||vw<80||vh<80) return;   // 회전 중 잘못된 값이 들어오면 기존 크기 유지
+  vw=Math.max(120,vw); vh=Math.max(150,vh);
+  const dpr = Math.min(Math.max(1, window.devicePixelRatio||1), 2);
+  if(sizedOnce && vw===lastVW && vh===lastVH && dpr===lastDPR) return;  // 같은 크기면 다시 그리지 않음
+  sizedOnce=true; lastVW=vw; lastVH=vh; lastDPR=dpr;
+  DPR = dpr;
   let p = Math.max(2, Math.min(3, Math.round(vh/400), Math.floor(vw/175)));
+  if(!isFinite(p)||p<1) p=2;
   W = Math.max(150, Math.floor(vw/p));
   H = Math.max(170, Math.floor(vh/p));
   P = p;
-  canvas.style.width = (W*P)+'px';
-  canvas.style.height = (H*P)+'px';
-  canvas.width = Math.round(W*P*DPR);
-  canvas.height = Math.round(H*P*DPR);
-  ctx.setTransform(P*DPR,0,0,P*DPR,0,0);
-  ctx.imageSmoothingEnabled = false;
+  try{
+    canvas.style.width = (W*P)+'px';
+    canvas.style.height = (H*P)+'px';
+    canvas.width = Math.round(W*P*DPR);
+    canvas.height = Math.round(H*P*DPR);
+    ctx.setTransform(P*DPR,0,0,P*DPR,0,0);
+    ctx.imageSmoothingEnabled = false;
+  }catch(e){}
   layout();
 }
 
@@ -1523,24 +1549,30 @@ function update(dt){
       if(!m.done && prog>=m.p){ m.done=true; toasts.push({text:m.text,life:2.2,max:2.2}); Sfx.tone(880,1320,0.12,'square',0.2); }
     });
 
-    // spawn
+    // spawn (스폰하지 못한 채 지나간 지점이 남아 매 프레임 재시도하는 일이 없도록 보정)
     if(dist>=nextSpawn){
-      spawnPattern();
+      if(ents.length<70) spawnPattern();
       const gapT = lerp(1.3,0.86,prog)*(0.85+Math.random()*0.4);
-      nextSpawn = dist + Math.max(90, speed*gapT);
+      nextSpawn = dist + Math.max(90, safeNum(speed*gapT, 120));
+      if(!isFinite(nextSpawn) || nextSpawn<=dist) nextSpawn = dist + 140;
     }
     if(dist>=nextCollect){
-      spawnCollectible();
-      nextCollect = dist + speed*(1.7+Math.random()*1.4);
+      if(ents.length<70) spawnCollectible();
+      nextCollect = dist + Math.max(120, safeNum(speed*(1.7+Math.random()*1.4), 220));
+      if(!isFinite(nextCollect) || nextCollect<=dist) nextCollect = dist + 220;
     }
 
     // move entities
     for(let i=ents.length-1;i>=0;i--){
       const e=ents[i];
+      if(!e) continue;                       // 수집·거품 정리로 배열이 줄어든 뒤에도 안전하게
       e.x -= speed*dt;
       if(e.kind==='item'){
-        e.h += Math.sin(time*3+e.bob)*0.12;
+        // 원래는 매 프레임 누적이라 값이 서서히 흘러갔다 → 기준 높이 기준의 유한한 흔들림으로 고정
+        if(!isFinite(e.h0)) e.h0 = isFinite(e.h)?e.h:52;
+        e.h = clamp(e.h0 + Math.sin(time*3+e.bob)*0.8, 6, 200);
       }
+      if(!isFinite(e.x)){ ents.splice(i,1); continue; }
       if(e.x < -30){ ents.splice(i,1); continue; }
 
       const px = playerX+9, py = groundY - player.y - 26, pw=13, ph=26;
@@ -1570,6 +1602,7 @@ function update(dt){
               toasts.push({text:'HOT6! 5초 무적 부스터',life:1.6,max:1.6,small:true});
             }
           }
+          if(i>ents.length) i=ents.length;   // fizzBlast 등으로 배열이 줄면 인덱스를 되돌린다
           continue;
         }
       }else{
@@ -1582,6 +1615,7 @@ function update(dt){
             floats.push({x:e.x-4, y:oy-6, text:'방어!', life:0.85, col:'#ffd24a'});
             if(!toasts.some(t=>t.text==='BLOCKED!')) toasts.push({text:'BLOCKED!',life:0.9,max:0.9,small:true});
             Sfx.kill(); burst(e.x+e.w/2, oy+e.h/2, '#a8ffb0', 12); shake=2;
+            if(i>ents.length) i=ents.length;
             continue;
           }
           hearts--; invuln=1.6; shake=5; flash=0.5; Sfx.hit();
@@ -1820,8 +1854,10 @@ function drawClouds(){
 }
 
 function drawTiled(img,parallax,y,extra){
+  if(!img || !img.width || !img.height) return;   // 스프라이트가 없으면 조용히 건너뭔다
   const w=img.width;
   let off = -Math.floor((((dist*parallax)+(extra||0))%w+w)%w);
+  if(!isFinite(off)) off=0;
   for(let x=off;x<W;x+=w) ctx.drawImage(img,Math.round(x),Math.round(y));
 }
 
@@ -1884,10 +1920,12 @@ function drawScene(){
    ENTITY RENDER
    ============================================================ */
 function drawEntity(e){
+  if(!e) return;
   if(e.kind==='obs'){
     const y = groundY - e.alt - e.h;
     const bob = e.type==='phone' ? Math.sin(time*3+e.bob)*2 : 0;
     const img = ART.ents[e.type==='papers'?'papers':e.type==='stamp'?'stamp':e.type==='bomb'?'bomb':'phone'];
+    if(!img) return;
     // telegraph shadow
     if(e.type==='phone'){
       ctx.globalAlpha=0.18; R(ctx,'#0a2018',Math.round(e.x+2),groundY-1,e.w-4,2); ctx.globalAlpha=1;
@@ -1895,6 +1933,7 @@ function drawEntity(e){
     ctx.drawImage(img,Math.round(e.x),Math.round(y+bob));
   }else{
     const img = ART.ents[e.type];
+    if(!img || !img.height) return;
     // 스프라이트가 커진 만큼 위로 절반만큼 올려 충돌 판정 지점과 무게중심을 맞춤
     const y = groundY - e.h - 8 - Math.round((img.height-23)/2) + Math.sin(time*3+e.bob)*2;
     // sparkle halo
@@ -2509,6 +2548,7 @@ function render(){
   let ox=0,oy=0;
   if(shake>0){ ox=Math.round(rnd(shake,-shake)); oy=Math.round(rnd(shake,-shake)); }
   ctx.save();
+  try{
   ctx.translate(ox,oy);
 
   if(state==='title'){
@@ -2544,7 +2584,7 @@ function render(){
       hot.push({id:'resumeBg',x:0,y:0,w:W,h:H});
     }
   }
-  ctx.restore();
+  }finally{ ctx.restore(); }      // 그리는 중 예외가 나도 변환 스택이 남지 않게
 
   // flash
   if(flash>0){
@@ -2571,7 +2611,10 @@ function render(){
    ============================================================ */
 function toArt(e){
   const r=canvas.getBoundingClientRect();
-  return {x:(e.clientX-r.left)/r.width*W, y:(e.clientY-r.top)/r.height*H};
+  let cx=e&&e.clientX, cy=e&&e.clientY;
+  if((cx===undefined||cx===null) && e&&e.touches&&e.touches[0]){ cx=e.touches[0].clientX; cy=e.touches[0].clientY; }
+  if(typeof cx!=='number'||!isFinite(cx)) return {x:-1e6,y:-1e6};   // 좌표가 없는 이벤트는 어느 버튼도 누르지 않은 것으로 처리
+  return {x:(cx-r.left)/r.width*W, y:(cy-r.top)/r.height*H};
 }
 function hit(id){ return hot.find(h=>h.id===id); }
 function inside(h,p){ return p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h; }
@@ -2580,6 +2623,7 @@ function onPointerDown(e){
   e.preventDefault();
   Sfx.init(); Sfx.resume();
   const p=toArt(e);
+  if(!isFinite(p.x)||!isFinite(p.y)) return;
   if(state==='title'){
     if(hit('sound')&&inside(hit('sound'),p)){ toggleMute(); return; }
     if(hit('char_female')&&inside(hit('char_female'),p)){ saveCharacter('female'); Sfx.init(); Sfx.click(); return; }
@@ -2623,6 +2667,10 @@ function onPointerDown(e){
 }
 
 window.addEventListener('pointerdown',onPointerDown,{passive:false});
+if(!window.PointerEvent){
+  // PointerEvent가 없는 예전 iOS 사파리를 위한 백업 (두 번 처리되지 않게 둘 중 하나만 등록)
+  window.addEventListener('touchstart',onPointerDown,{passive:false});
+}
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
   if(['Space','ArrowUp','KeyW','Enter'].includes(e.code)){
@@ -2643,22 +2691,115 @@ window.addEventListener('keydown',e=>{
 },{passive:false});
 window.addEventListener('touchmove',e=>{ if(e.target===canvas) e.preventDefault(); },{passive:false});
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden && state==='playing'){ state='paused'; }
+  lastTs=0;                                  // 돌아왔을 때 dt가 튀지 않게
+  if(document.hidden){
+    if(state==='playing'){ state='paused'; }
+  }else{
+    Sfx.resume();
+  }
 });
+// iOS 사파리: 홈으로 나가거나 전화가 오면 프레임이 끊긴다 → 시간 기준점을 버리고 돌아온 프레임에서 다시 시작
+window.addEventListener('pagehide',()=>{ lastTs=0; if(state==='playing'){ state='paused'; } });
+window.addEventListener('blur',()=>{ lastTs=0; });
+window.addEventListener('focus',()=>{ lastTs=0; Sfx.resume(); });
+window.addEventListener('pageshow',()=>{ lastTs=0; Sfx.resume(); });
 
-window.addEventListener('resize',()=>{ resize(); });
+window.addEventListener('resize',()=>{ resizePending=true; });
+window.addEventListener('orientationchange',()=>{ resizePending=true; });
 
 /* ============================================================
    BOOT
    ============================================================ */
+/* ---------- 안전장치 ---------- */
+let resizePending=false, loopErrors=0, frameCount=0, errLogged=0;
+const LOOP_ERR_LOG=[];
+function safeNum(v,fb){ return (typeof v==='number' && isFinite(v)) ? v : fb; }
+
+/* 프레임을 그리기 전에 상태 값이 깨졌는지(undefined/NaN/음수 등) 확인해 되돌려 놓는다.
+   좌표가 NaN이 되면 그라디언트 생성 단계에서 예외가 나 루프가 멈출 수 있어 원천 차단한다. */
+function sanitizeState(){
+  if(!isFinite(W) || W<20){ W=195; }
+  if(!isFinite(H) || H<20){ H=422; }
+  if(!isFinite(P) || P<1){ P=2; }
+  if(!isFinite(DPR) || DPR<1){ DPR=1; }
+  if(!isFinite(groundY) || !isFinite(playerX)) layout();
+  if(!isFinite(playerX)) playerX=Math.round(W*0.26);
+  if(!isFinite(speed) || speed<=0) speed=Math.max(1,W*0.5);
+  if(!isFinite(totalDist) || totalDist<=0) totalDist=Math.max(1,speed*76);
+  dist = clamp(safeNum(dist,0), 0, 1e9);
+  bonusProg = clamp(safeNum(bonusProg,0), 0, 1);
+  prog = clamp(safeNum(prog,0), 0, 1);
+  score = Math.max(0, Math.round(safeNum(score,0)));
+  starsGot = Math.max(0, Math.round(safeNum(starsGot,0)));
+  hearts = clamp(Math.round(safeNum(hearts,3)), 0, 3);
+  fever = clamp(safeNum(fever,0), 0, 5);
+  invuln = clamp(safeNum(invuln,0), 0, 2);
+  slow = clamp(safeNum(slow,0), 0, 3);
+  icy = clamp(safeNum(icy,0), 0, 1.2);
+  shake = clamp(safeNum(shake,0), 0, 8);
+  flash = clamp(safeNum(flash,0), 0, 1);
+  endTimer = clamp(safeNum(endTimer,0), 0, 10);
+  player.y = clamp(safeNum(player.y,0), 0, 4000);
+  player.vy = clamp(safeNum(player.vy,0), -2400, 2400);
+  player.spin = safeNum(player.spin,-1);
+  if(!isFinite(nextSpawn)) nextSpawn = dist + Math.max(120, speed*1.2);
+  if(!isFinite(nextCollect)) nextCollect = dist + Math.max(140, speed*1.7);
+  if(!isFinite(time)) time = 0;
+  if(time>1e6) time -= 1e6;                 // 오래 플레이해도 sin 정밀도가 무너지지 않게
+}
+
+/* 팜업 배열이 끝없이 자라 메모리·프레임을 갉아먹지 않도록 상한 유지 */
+function capArrays(){
+  if(parts.length>320) parts.splice(0, parts.length-320);
+  if(floats.length>28) floats.splice(0, floats.length-28);
+  if(toasts.length>6) toasts.splice(0, toasts.length-6);
+  if(ents.length>90) ents.splice(0, ents.length-90);
+  if(wparts.length>140) wparts.length=140;
+}
+
+function noteLoopError(err, where){
+  loopErrors++;
+  const msg = String((err && err.message) || err);
+  if(LOOP_ERR_LOG.length>=20) LOOP_ERR_LOG.shift();   // 최근 오류가 보이도록 롤링 유지
+  LOOP_ERR_LOG.push(where+': '+msg);
+  if(errLogged<20){ errLogged++; try{ console.warn('[runner] frame recovered ·', where, err); }catch(e){} }
+  // 캔버스 변환·투명도가 예외 지점에서 남아 있으면 다음 프레임 그림이 깨진다 → 기본값 복구
+  try{
+    ctx.setTransform(P*DPR,0,0,P*DPR,0,0);
+    ctx.globalAlpha=1;
+    ctx.imageSmoothingEnabled=false;
+  }catch(e){}
+  if(loopErrors>=6){                        // 같은 고장이 반복되면 비우고 다시 시작할 수 있게
+    try{
+      parts.length=0; floats.length=0;
+      if(toasts.length>3) toasts.length=3;
+      if(ents.length>40) ents.splice(0, ents.length-40);
+      sanitizeState();
+    }catch(e){}
+    loopErrors=0;
+  }
+}
+
 function loop(ts){
-  if(!lastTs) lastTs=ts;
-  let dt=(ts-lastTs)/1000;
-  lastTs=ts;
-  dt=Math.min(dt,1/30);
-  update(dt);
-  render();
-  requestAnimationFrame(loop);
+  frameCount++;
+  requestAnimationFrame(loop);               // 먼저 예약: update/render에서 예외가 나도 루프가 죽지 않는다
+  try{
+    if(resizePending){ resizePending=false; resize(); }
+    let now = (typeof ts==='number' && isFinite(ts)) ? ts : (lastTs||0)+16.7;
+    if(!lastTs) lastTs = now;
+    let dt = (now-lastTs)/1000;
+    lastTs = now;
+    if(!isFinite(dt) || dt<0) dt = 1/60;
+    if(dt>1/30) dt = 1/30;                   // 탭 전환·알림·프레임 드랍 뒤 dt 폭주 방지
+    if(dt<=0) dt = 1/240;
+    sanitizeState();
+    capArrays();
+    update(dt);
+    render();
+    if(loopErrors>0) loopErrors=0;
+  }catch(err){
+    noteLoopError(err, 'frame');
+  }
 }
 
 function buildAll(){
@@ -2691,21 +2832,27 @@ function buildAll(){
 }
 
 function bootGame(){
-  resize();
-  buildAll();
-  layout();
-  weatherNow=effectiveWeather();
-  buildWeatherParts();
-  if(weatherMode==='auto') fetchWeather();
+  if(booted) return;
+  booted=true;
+  try{ resize(); }catch(e){ noteLoopError(e,'resize'); }
+  try{ buildAll(); }catch(e){ noteLoopError(e,'buildAll'); }
+  try{ layout(); }catch(e){ noteLoopError(e,'layout'); }
+  try{ weatherNow=effectiveWeather(); buildWeatherParts(); }catch(e){}
+  try{ if(weatherMode==='auto') fetchWeather(); }catch(e){}
+  lastTs=0;
   requestAnimationFrame(loop);
-  setTimeout(()=>boot.classList.add('gone'),120);
+  setTimeout(()=>{ try{ boot.classList.add('gone'); }catch(e){} },120);
+  // 폰트/이미지 준비가 엉켜도 LOADING 화면에 갇힐 수 없게
+  setTimeout(()=>{ try{ boot.classList.add('gone'); }catch(e){} },2500);
 }
 
+let booted=false;
 if(document.fonts && document.fonts.load){
   Promise.race([
     document.fonts.load('11px Galmuri11').then(()=>document.fonts.ready),
     new Promise(r=>setTimeout(r,1800))
   ]).then(bootGame).catch(bootGame);
+  setTimeout(bootGame, 3000);   // 폰트 쪽 프로미스가 영영 안 끝나는 경우에도 시작
 }else{
   bootGame();
 }
@@ -2793,6 +2940,11 @@ window.LR={
   },
   character(){ return character; },
   setCharacter(c){ saveCharacter(c==='male'?'male':'female'); },
+  frames(){ return frameCount; },
+  errors(){ return LOOP_ERR_LOG.slice(); },
+  counts(){ return {ents:ents.length, parts:parts.length, floats:floats.length, toasts:toasts.length, wparts:wparts.length}; },
+  step(dt){ sanitizeState(); capArrays(); update(dt||1/60); render(); },
+  freezeDetect(){ return {frame:frameCount, prog:prog, state, paused}; },
   weather(){ return {mode:weatherMode, now:weatherNow, real:realWeather}; },
   setWeather,
   productSheet(){
