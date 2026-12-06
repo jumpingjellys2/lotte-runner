@@ -321,9 +321,39 @@ const Sfx = {
   },
   jump(){ this.tone(420,760,0.12,'square',0.35); },
   dbl(){ this.tone(680,1040,0.12,'triangle',0.32); this.tone(1040,1400,0.10,'square',0.18,0.05); },
-  star(){ this.tone(1046,1046,0.06,'square',0.26); this.tone(1568,1568,0.10,'square',0.22,0.055); },
-  can(){ [523,659,784,1046].forEach((f,i)=>this.tone(f,f,0.10,'square',0.24,i*0.055)); },
+  /* --- 픽업 효과음: 별 · 골드별 · 음료 · HOT6 · 사이다 거품은 각각 다른 소리 --- */
+  star(){                                   // 일반 별: 반짝 3음 상승 + 고음 스파클
+    this.tone(1318,1318,0.06,'square',0.28);
+    this.tone(1568,1568,0.06,'square',0.27,0.05);
+    this.tone(2093,2093,0.10,'square',0.26,0.10);
+    this.tone(3136,3136,0.09,'triangle',0.12,0.10);
+    this.noise(0.03,0.10,0);
+  },
+  can(){                                    // 음료 아이템: 톡 쏘는 3연타 + 짧은 거품
+    this.tone(784,784,0.05,'square',0.22);
+    this.tone(1046,1046,0.05,'square',0.23,0.055);
+    this.tone(1318,1318,0.09,'square',0.22,0.11);
+    this.tone(2637,2637,0.08,'triangle',0.10,0.11);
+    this.noise(0.07,0.14,0);
+  },
   coffee(){ this.tone(330,392,0.09,'triangle',0.25); this.tone(494,494,0.10,'triangle',0.2,0.08); },
+  boost(){                                  // HOT6 부스터: 상승 스윕 + 파워 코드
+    this.tone(320,1700,0.26,'square',0.24);
+    this.tone(640,2400,0.20,'triangle',0.16,0.10);
+    this.tone(1046,1046,0.26,'square',0.20,0.30);
+    this.tone(1568,1568,0.26,'square',0.18,0.30);
+    this.tone(2093,2093,0.30,'triangle',0.15,0.30);
+    this.noise(0.20,0.14,0.30);
+  },
+  fizz(){                                   // 사이다 거품: 사르르 + 부글부글 톡톡
+    this.noise(0.46,0.26,0);
+    this.tone(2093,2093,0.07,'triangle',0.11,0.04);
+    this.tone(2637,2637,0.07,'triangle',0.10,0.12);
+    this.tone(3136,3136,0.07,'triangle',0.09,0.20);
+    this.tone(2637,2637,0.08,'triangle',0.08,0.30);
+    this.tone(2093,2093,0.09,'triangle',0.07,0.40);
+    this.noise(0.16,0.12,0.30);
+  },
   hit(){ this.tone(220,70,0.28,'sawtooth',0.4); this.noise(0.18,0.3); },
   kill(){ this.tone(180,60,0.16,'square',0.25); this.noise(0.1,0.22); },
   click(){ this.tone(880,880,0.05,'square',0.25); },
@@ -331,7 +361,7 @@ const Sfx = {
   over(){ [392,330,262,196].forEach((f,i)=>this.tone(f,f*0.97,0.24,'triangle',0.28,i*0.15)); },
   tick(){ this.tone(1200,1200,0.03,'square',0.12); },
   /* --- 골드별 · 보스전 --- */
-  gold(){ [1046,1318,1568,2093].forEach((f,i)=>this.tone(f,f,0.09,'square',0.24,i*0.055)); this.noise(0.08,0.12); },
+  gold(){ [1046,1318,1568,2093].forEach((f,i)=>this.tone(f,f,0.08,'square',0.25,i*0.06)); this.tone(2093,2093,0.22,'triangle',0.17,0.24); this.tone(2637,2637,0.10,'triangle',0.13,0.30); this.tone(3136,3136,0.12,'triangle',0.12,0.36); this.noise(0.09,0.12,0.18); },
   alarm(){ this.tone(680,920,0.16,'square',0.26); this.tone(680,920,0.16,'square',0.26,0.22); this.tone(520,520,0.1,'triangle',0.18,0.44); },
   shoot(){ this.tone(1180,1720,0.05,'square',0.12); },
   shootBig(){ this.tone(760,320,0.10,'sawtooth',0.2); },
@@ -537,11 +567,25 @@ function rankSort(a,b){
   if(b.score!==a.score) return b.score-a.score;
   return String(a.date).localeCompare(String(b.date));
 }
+/* 닉네임 1명당 최고 기록 1건만 — 같은 닉네임의 여러 판은 가장 높은 점수
+   (동점이면 먼저 세운 기록)만 남긴다. DB는 그대로 두고 읽을 때 걸러 낸다. */
+const RANK_SCAN=200;            // 중복을 걷어내려고 넉넉히 읽어 오는 행 수
+function nickKey(n){ return String(n==null?'':n).replace(/\s+/g,' ').trim().toLowerCase(); }
+function rankDedupe(list){
+  const best=new Map();
+  (list||[]).forEach(r=>{
+    if(!r) return;
+    const k=nickKey(r.nick);
+    const cur=best.get(k);
+    if(!cur || r.score>cur.score || (r.score===cur.score && String(r.date||'')<String(cur.date||''))) best.set(k,r);
+  });
+  return Array.from(best.values()).sort(rankSort);
+}
 function rankLocalAll(){
   try{
     const arr=JSON.parse(localStorage.getItem(RANK_KEY)||'[]');
     if(!Array.isArray(arr)) return [];
-    return arr.map(rankNorm).sort(rankSort).slice(0,RANK_KEEP);
+    return rankDedupe(arr.map(rankNorm)).slice(0,RANK_KEEP);
   }catch(e){ return []; }
 }
 function rankLocalPush(entry){
@@ -583,6 +627,10 @@ function rankHeaders(extra){
 }
 async function rankRemoteSubmit(entry){
   if(!rankOnline()) return {ok:false, reason:'offline'};
+  const prev=await rankRemoteBest(entry.nick);          // 내 닉네임의 서버 최고 기록
+  if(prev && prev.score>0 && entry.score<=prev.score){
+    return {ok:true, skipped:true, improved:false, prevBest:prev.score};   // 최고점을 못 넘으면 INSERT 생략
+  }
   try{
     const res=await rankFetch(rankRestUrl(''),{
       method:'POST',
@@ -593,19 +641,41 @@ async function rankRemoteSubmit(entry){
       }])
     });
     if(!res.ok) throw new Error('HTTP '+res.status);
-    return {ok:true};
+    return {ok:true, skipped:false, improved:true, prevBest:prev?prev.score:0};
   }catch(e){ return {ok:false, reason:(e&&e.message)||'error'}; }
+}
+/* 서버에 이미 있는 내 닉네임 최고 기록 (없으면 score 0) */
+async function rankRemoteBest(nick){
+  if(!rankOnline()) return null;
+  const key=nickKey(nick);
+  if(!key) return null;
+  try{
+    const q='?select=nickname,mode,score,hearts,created_at&order=score.desc,created_at.asc&limit=50'
+          + '&nickname=eq.'+encodeURIComponent(String(nick||''));
+    const res=await rankFetch(rankRestUrl(q),{ headers:rankHeaders() });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const rows=await res.json();
+    if(!Array.isArray(rows)) return null;
+    let best=0, row=null;
+    rows.forEach(raw=>{
+      const r=rankNorm(raw);
+      if(nickKey(r.nick)!==key) return;                 // 대소문자만 다른 동명이인도 같은 사람으로
+      if(r.score>=best){ best=r.score; row=r; }
+    });
+    return {score:best, row};
+  }catch(e){ return null; }
 }
 async function rankRemoteList(limit){
   if(!rankOnline()) return null;
   const n=limit||RANK_TOP;
-  const q='?select=nickname,mode,score,hearts,created_at&order=score.desc&limit='+n;
+  // 닉네임당 1건으로 걸러 내야 하니 TOP보다 넉넉히(200건) 읽어 온다
+  const q='?select=nickname,mode,score,hearts,created_at&order=score.desc,created_at.asc&limit='+RANK_SCAN;
   try{
     const res=await rankFetch(rankRestUrl(q),{ headers:rankHeaders() });
     if(!res.ok) throw new Error('HTTP '+res.status);
     const rows=await res.json();
     if(!Array.isArray(rows)) return null;
-    return rows.map(rankNorm).sort(rankSort).slice(0,n);
+    return rankDedupe(rows.map(rankNorm)).slice(0,n);
   }catch(e){ return null; }
 }
 async function rankTop(limit){
@@ -2088,6 +2158,7 @@ let heartBonusRate=0;     // 적용된 보너스 비율(0 · 0.15 · 0.30)
 let rankSubmitted=false;  // 엔딩당 한 번만 랭킹에 올린다
 let rankPosRemote=0;      // 온라인 랭킹에서 내 순위(서버 응답이 오면 채워진다)
 let rankRemoteOk=false;   // 이번 판 기록이 서버에 올라갔는지
+let rankNewBest=false;    // 이번 판이 내 닉네임 최고 기록을 갱신했는지
 function heartBonusFor(h){ return HEART_BONUS[clamp(Math.round(h)||0,0,3)]||0; }
 function heartBonusPct(rate){ return Math.max(0, Math.round((rate||0)*100)); }
 function heartBonusLabel(rate){ return rate>0 ? '+'+heartBonusPct(rate)+'%' : '없음'; }
@@ -2116,9 +2187,11 @@ function finishRun(result){
     if(p&&p.then) p.then(res=>{
       if(!res || !res.remote || !res.remote.ok) return;
       rankRemoteOk=true;
+      rankNewBest=!!res.remote.improved;             // 내 최고점을 넘었을 때만 '신기록'
+      const key=nickKey(entry.nick);
       rankRemoteList(RANK_TOP).then(list=>{
         if(!list) return;
-        for(let i=0;i<list.length;i++){ if(list[i].nick===entry.nick){ rankPosRemote=i+1; break; } }
+        for(let i=0;i<list.length;i++){ if(nickKey(list[i].nick)===key){ rankPosRemote=i+1; break; } }
       }).catch(()=>{});
     }).catch(()=>{});
   }catch(e){}
@@ -2216,7 +2289,7 @@ function chooseDifficulty(d){ setDifficulty(d); startGame(); }
 
 function resetRun(){
   dist=0; prog=0; bonusProg=0; score=0; starsGot=0; hearts=3; fever=0; invuln=0;
-  baseScore=0; heartBonusRate=0; rankSubmitted=false; rankPosRemote=0; rankRemoteOk=false;
+  baseScore=0; heartBonusRate=0; rankSubmitted=false; rankPosRemote=0; rankRemoteOk=false; rankNewBest=false;
   shake=0; flash=0; endTimer=0; ents=[]; parts=[]; floats=[]; toasts=[]; slow=0; icy=0;
   boss=null; bossGate=null; bossDefeated=0; bullets=[]; eshots=[]; bossDark=0;
   weapon={key:'base',timer:0}; attackCd=0; killFx=0; hitCombo=0;
@@ -2697,7 +2770,9 @@ function update(dt){
             if(it.fever) fever=Math.max(fever,it.fever);
             if(it.slow){ slow=Math.max(slow,it.slow); icy=0.8; }
             if(it.heal){ if(hearts<3){ hearts++; } else { score+=300; } }
-            if(e.type==='canCider'||e.type==='saero'||e.type==='milkis'||e.type==='tams'||e.type==='letsbe'||e.type==='hot6') Sfx.can();
+            if(e.type==='hot6') Sfx.boost();                       // HOT6 부스터 전용
+            else if(e.type==='canCider') Sfx.fizz();                // 칠성사이다 거품 전용
+            else if(e.type==='saero'||e.type==='milkis'||e.type==='tams'||e.type==='letsbe') Sfx.can();
             else Sfx.coffee();
             burst(e.x+6,ey, e.type==='milkis'?'#dff5ff':(e.type==='tams'?'#ffb35c':(e.type==='letsbe'?'#a8d4ff':(e.type==='hot6'?'#ffd24a':'#b8ffb0'))), 12);
             toasts.push({text:it.name+'!',life:1.0,max:1.0,small:true});
@@ -3906,7 +3981,8 @@ function drawEnding(win){
   /* 내 랭킹 자리 — 점수 내기의 재미를 위해 엔딩에 바로 보여 준다 */
   let tagHead=null;
   if(rankOnline() && rankRemoteOk){
-    tagHead = rankPosRemote>0 ? '명예의 전당 '+rankPosRemote+'위' : '명예의 전당 등록 완료';
+    if(rankNewBest) tagHead = rankPosRemote>0 ? '신기록! 명예의 전당 '+rankPosRemote+'위' : '신기록! 명예의 전당 등록';
+    else tagHead = rankPosRemote>0 ? '명예의 전당 '+rankPosRemote+'위' : '명예의 전당 등록 완료';
   }else{
     const p=myRankPos();
     if(p>0) tagHead='이 기기 랭킹 '+p+'위';
@@ -3916,15 +3992,15 @@ function drawEnding(win){
     const nickTxt='· '+playerNick();
     const fs1=7, fs2=6;
     const headW=19+textW(tagHead,fs1);
-    const nickW=6+textW(nickTxt,fs2)+6;
+    const nickW=8+textW(nickTxt,fs2)+8;
     const maxW=w-40;
-    const showNick=(headW+nickW)<=maxW;
+    const showNick=(headW+nickW)<=maxW-2;
     const twW=Math.min(maxW, headW+(showNick?nickW:6));
     const tx2=Math.round(cx-twW/2);
     notch(ctx,tx2,tagY,twW,17,'rgba(34,49,127,0.86)',2);
     pixelTrophy(ctx,tx2+7,tagY+5,'#ffd34d','#ffffff');
     text(tagHead,tx2+18,tagY+5,fs1,'#ffffff');
-    if(showNick) text(nickTxt,tx2+headW,tagY+6,fs2,'#ffd6e6');
+    if(showNick) text(nickTxt,tx2+twW-7,tagY+6,fs2,'#ffd6e6','right');   // 배지 안쪽에 붙여 글자가 넘치지 않게
   }
 
   // 결과 저장(오프스크린 캔버스 → 공유/다운로드)
