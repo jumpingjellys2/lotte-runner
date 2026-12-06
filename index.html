@@ -190,8 +190,77 @@ function outline(src,color='#101a2e'){
 }
 
 /* ---------- audio ---------- */
+/* ---------- BGM 패턴 (8비트 · 2비트 · 보스전) ----------
+   외부 오디오 파일 없이 오실레이터만으로 만드는 칩튠 루프.
+   16분음표 한 칸(step)을 단위로 노트를 배열해 두고 스케줄러가 순서대로 울린다. */
+const BGM_SEMI={C:0,'C#':1,D:2,'D#':3,E:4,F:5,'F#':6,G:7,'G#':8,A:9,'A#':10,B:11};
+function bgmFreq(name){
+  const m=/^([A-G]#?)(-?\d)$/.exec(String(name||''));
+  if(!m) return 0;
+  const midi=BGM_SEMI[m[1]]+(parseInt(m[2],10)+1)*12;
+  const f=440*Math.pow(2,(midi-69)/12);
+  return isFinite(f)&&f>0 ? f : 0;
+}
+function bgmBuildLoops(){
+  // mk(bpm, 마디수): 4/4 기준 1마디 = 16스텝
+  const mk=(bpm, bars, fill)=>{
+    const len=bars*16, map=[];
+    for(let i=0;i<len;i++) map.push([]);
+    const add=(step,name,dur,type,vol)=>{
+      const f=bgmFreq(name);
+      if(!(f>0) || step<0 || step>=len) return;
+      map[step].push({f, d:Math.max(1,dur|0), t:type||'square', v:vol});
+    };
+    const hit=(step,vol)=>{ if(step>=0 && step<len) map[step].push({nz:1, v:vol}); };
+    fill(add, hit, len);
+    return {bpm, len, unit:60/bpm/4, map};
+  };
+
+  /* 일반 주행 — 136 BPM, 경쾌한 2비트(쿵-짝 쿵-짝) 베이스 + 발랄한 8비트 멜로디 (4마디 C–Am–F–G) */
+  const DRIVE=mk(136,4,(add,hit)=>{
+    const prog=[
+      {bass:'C3', chord:['E4','G4','C5'], mel:['G5','C6','E6','C6','G5','E5','G5',null]},
+      {bass:'A2', chord:['C4','E4','A4'], mel:['A5','C6','E6','C6','A5','E5','A5',null]},
+      {bass:'F2', chord:['A3','C4','F4'], mel:['F5','A5','C6','A5','F5','C5','F5',null]},
+      {bass:'G2', chord:['B3','D4','G4'], mel:['G5','B5','D6','B5','G5','D5','B4','D5']}
+    ];
+    prog.forEach((c,bi)=>{
+      const b=bi*16;
+      [0,4,8,12].forEach((o,i)=>{                      // 쿵(낮은 베이스) - 짝(코드 스타카토)
+        if(i%2===0) add(b+o, c.bass, 3, 'triangle', 0.42);
+        else c.chord.forEach(n=>add(b+o, n, 2, 'square', 0.10));
+      });
+      c.mel.forEach((n,i)=>{ if(n) add(b+i*2, n, 2, 'square', 0.15); });   // 8분음표 멜로디
+      [2,6,10,14].forEach(o=>add(b+o, 'A6', 1, 'square', 0.028));          // 칩 하이햇
+    });
+  });
+
+  /* 보스전 — 156 BPM, 8분음표 드라이빙 베이스 + 긴장감 있는 단조 아르페지오 (4마디 Am–F–G–E) */
+  const BOSS=mk(156,4,(add,hit)=>{
+    const prog=[
+      {lo:'A2', hi:'A3', arp:['A4','C5','E5'], mel:['A4','E5','A5','E5','C5','E5','A5','G5']},
+      {lo:'F2', hi:'F3', arp:['F4','A4','C5'], mel:['F4','C5','F5','C5','A4','C5','F5','E5']},
+      {lo:'G2', hi:'G3', arp:['G4','B4','D5'], mel:['G4','D5','G5','D5','B4','D5','G5','F5']},
+      {lo:'E2', hi:'E3', arp:['E4','G#4','B4'], mel:['E4','B4','E5','B4','G#4','B4','E5','D#5']}
+    ];
+    prog.forEach((c,bi)=>{
+      const b=bi*16;
+      for(let i=0;i<8;i++) add(b+i*2, i%2?c.hi:c.lo, 2, 'sawtooth', 0.26);   // 옥타브 오가는 8분 베이스
+      [0,6,10,14].forEach((o,k)=>add(b+o, c.arp[k%3], 1, 'square', 0.09));    // 스타카토 코드
+      c.mel.forEach((n,i)=>{ add(b+i*2, n, 2, 'square', 0.16); });
+      hit(b+4, 0.15); hit(b+12, 0.18);                                        // 스네어
+      [2,6,10,14].forEach(o=>add(b+o, 'A6', 1, 'square', 0.032));
+    });
+  });
+
+  return {DRIVE, BOSS};
+}
+
 const Sfx = {
   ac:null, master:null, muted:false, voices:0,
+  /* --- BGM 상태 --- */
+  bgmOn:false, bgmTimer:null, bgmGain:null, bgmNext:0, bgmStep:0, bgmMode:'drive',
+  bgmPlaying:false, bgmNotes:0, bgmVol:0.85, _loops:null,
   init(){
     // iOS 사파리는 오디오가 인터럽트·종료될 수 있다 → 닫힌 컨텍스트는 새로 만든다
     try{ if(this.ac && this.ac.state!=='closed') return; }catch(e){ this.ac=null; }
@@ -268,12 +337,153 @@ const Sfx = {
   shootBig(){ this.tone(760,320,0.10,'sawtooth',0.2); },
   bossHit(){ this.tone(300,170,0.07,'square',0.20); this.noise(0.05,0.10); },
   bossDown(){ [523,659,784,1046,1318,1568].forEach((f,i)=>this.tone(f,f,0.15,'square',0.26,i*0.085)); this.noise(0.55,0.32,0.05); this.tone(1568,2093,0.5,'triangle',0.2,0.62); },
-  stamp(){ this.tone(150,70,0.16,'square',0.32); this.noise(0.14,0.28); }
+  stamp(){ this.tone(150,70,0.16,'square',0.32); this.noise(0.14,0.28); },
+
+  /* ============================================================
+     BGM 스케줄러 — Web Audio lookahead 방식
+     setInterval(25ms)로 0.2초 앞까지 노트를 예약해 두고,
+     매 프레임 syncBgm()이 게임 상태(주행/보스전/일시정지/음소거)를 따라 켜고 끈다.
+     ============================================================ */
+  _bgmLoop(mode){
+    if(!this._loops){ try{ this._loops=bgmBuildLoops(); }catch(e){ this._loops=null; } }
+    if(!this._loops) return null;
+    return mode==='boss' ? this._loops.BOSS : this._loops.DRIVE;
+  },
+  // 지금 BGM이 울려야 하는 때인가 (게임 중 · 일시정지 아님 · 탭 보임 · 음소거 아님)
+  bgmWanted(){
+    try{
+      if(this.muted) return false;
+      if(!this.ac || this.ac.state==='closed') return false;
+      if(document.hidden || document.visibilityState==='hidden') return false;
+      if(state!=='playing') return false;
+      if(paused) return false;
+      return true;
+    }catch(e){ return false; }
+  },
+  bgmState(){
+    try{
+      return {on:!!this.bgmOn, playing:!!this.bgmPlaying, mode:this.bgmMode, step:this.bgmStep|0,
+              notes:this.bgmNotes|0, muted:!!this.muted,
+              ac:this.ac?this.ac.state:'none',
+              gain:this.bgmGain?Math.round(this.bgmGain.gain.value*1000)/1000:0};
+    }catch(e){ return {on:false, playing:false, mode:'none', step:0, notes:0, muted:false, ac:'error', gain:0}; }
+  },
+  startBgm(){
+    try{
+      if(this.muted) return false;
+      this.init();
+      const ac=this.ac;
+      if(!ac || ac.state==='closed') return false;
+      this.resume();                                   // 자동재생 정책: 사용자 제스처 안에서 호출된다
+      if(this.bgmOn && this.bgmGain) return true;
+      const t=ac.currentTime;
+      const g=ac.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(this.bgmVol, t+0.6);   // 스르륵 올라오기
+      g.connect(this.master);
+      this.bgmGain=g;
+      this.bgmOn=true; this.bgmPlaying=true;
+      this.bgmStep=0;
+      this.bgmMode=(boss?'boss':'drive');
+      this.bgmNext=t+0.08;
+      if(!this.bgmTimer) this.bgmTimer=setInterval(()=>this._bgmTick(),25);
+      this._bgmTick();
+      return true;
+    }catch(e){
+      try{ this.stopBgm(true); }catch(e2){}
+      return false;
+    }
+  },
+  stopBgm(fast){
+    try{
+      this.bgmOn=false; this.bgmPlaying=false;
+      if(this.bgmTimer){ clearInterval(this.bgmTimer); this.bgmTimer=null; }
+      const g=this.bgmGain; this.bgmGain=null;
+      const ac=this.ac;
+      if(!g) return;
+      if(ac && ac.state!=='closed'){
+        const t=ac.currentTime;
+        try{
+          g.gain.cancelScheduledValues(t);
+          g.gain.setValueAtTime(Math.max(0.0001, g.gain.value||0.0001), t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t+(fast?0.05:0.18));
+        }catch(e){}
+        setTimeout(()=>{ try{ g.disconnect(); }catch(e){} }, fast?90:340);
+      }else{
+        try{ g.disconnect(); }catch(e){}
+      }
+    }catch(e){ this.bgmOn=false; this.bgmPlaying=false; this.bgmTimer=null; this.bgmGain=null; }
+  },
+  // 프레임마다 한 번 — 상태가 바뀌면 즉시 켜고 끈다
+  syncBgm(){
+    try{
+      if(this.bgmOn){ if(!this.bgmWanted()) this.stopBgm(); }
+      else if(this.bgmWanted()) this.startBgm();
+    }catch(e){}
+  },
+  _bgmTick(){
+    try{
+      const ac=this.ac;
+      if(!this.bgmOn) return;
+      if(!ac || !this.bgmGain){ this.stopBgm(true); return; }
+      if(ac.state==='closed'){ this.bgmOn=false; this.bgmPlaying=false; if(this.bgmTimer){ clearInterval(this.bgmTimer); this.bgmTimer=null; } this.bgmGain=null; return; }
+      if(!this.bgmWanted()){ this.stopBgm(); return; }
+      if(ac.state!=='running') return;                 // 일시정지·인터럽트: 재개되면 예약이 이어진다
+      const want=(boss?'boss':'drive');
+      const loop=this._bgmLoop(want);
+      if(!loop){ this.stopBgm(true); return; }
+      const now=ac.currentTime;
+      if(this.bgmMode!==want){                          // 주행 ↔ 보스전 자동 전환
+        this.bgmMode=want; this.bgmStep=0; this.bgmNext=now+0.04;
+      }
+      if(!isFinite(this.bgmNext) || this.bgmNext<now) this.bgmNext=now+0.02;
+      const ahead=now+0.2;
+      let guard=0;
+      while(this.bgmNext<ahead && guard++<48){
+        const evs=loop.map[this.bgmStep % loop.len];
+        for(let i=0;i<evs.length;i++) this._bgmVoice(evs[i], this.bgmNext, loop.unit);
+        this.bgmNext+=loop.unit;
+        this.bgmStep=(this.bgmStep+1)%loop.len;
+      }
+      this.bgmPlaying=true;
+    }catch(e){}
+  },
+  _bgmVoice(e, t0, unit){
+    const ac=this.ac, g=this.bgmGain;
+    if(!ac || !g || !e) return;
+    if(!isFinite(t0) || !isFinite(unit) || unit<=0) return;
+    try{
+      if(e.nz){                                        // 스네어(노이즈)
+        const dur=Math.min(0.14, unit*1.1);
+        const len=Math.max(1, Math.floor(ac.sampleRate*dur));
+        const buf=ac.createBuffer(1,len,ac.sampleRate);
+        const d=buf.getChannelData(0);
+        for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*(1-i/len);
+        const src=ac.createBufferSource(); src.buffer=buf;
+        const gn=ac.createGain(); gn.gain.value=e.v;
+        src.connect(gn); gn.connect(g); src.start(t0);
+        this.bgmNotes++;
+        return;
+      }
+      const dur=Math.max(0.04, (e.d||2)*unit*0.9);     // 살짝 끊어 주는 스타카토
+      const o=ac.createOscillator(), gn=ac.createGain();
+      o.type=e.t||'square';
+      o.frequency.setValueAtTime(e.f, t0);
+      gn.gain.setValueAtTime(0.0001, t0);
+      gn.gain.exponentialRampToValueAtTime(Math.max(0.0002,e.v), t0+0.008);
+      gn.gain.setValueAtTime(Math.max(0.0002,e.v), t0+dur*0.72);        // 끝까지 눌러 주고
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0+dur);              // 짧게 놓는다
+      o.connect(gn); gn.connect(g);
+      o.start(t0); o.stop(t0+dur+0.02);
+      this.bgmNotes++;
+    }catch(err){}
+  }
 };
 function toggleMute(){
   Sfx.init(); Sfx.muted = !Sfx.muted;
   try{ localStorage.setItem('lotteRunnerMuted', Sfx.muted?'1':'0'); }catch(e){}
-  if(!Sfx.muted) Sfx.click();
+  if(Sfx.muted) Sfx.stopBgm(true);                    // 음소거: BGM 즉시 정지
+  else { Sfx.click(); if(Sfx.bgmWanted()) Sfx.startBgm(); }   // 다시 켜면 즉시 재생 재개
 }
 
 /* ---------- storage ---------- */
@@ -2020,6 +2230,7 @@ function startGame(){
   resetRun();
   state='playing';
   Sfx.init(); Sfx.resume(); Sfx.click();
+  try{ Sfx.startBgm(); }catch(e){}          // 첫 터치(제스처) 안에서 BGM 시작
 }
 
 function jump(){
@@ -3675,6 +3886,7 @@ function goTitle(){
   ents=[]; parts=[]; floats=[]; toasts=[];
   player.y=0; player.vy=0; player.grounded=true; player.spin=-1; player.jumps=0;
   fever=0; invuln=0; slow=0; icy=0; shake=0; flash=0; wparts=[];
+  try{ Sfx.stopBgm(); }catch(e){}
   Sfx.click();
 }
 
@@ -3904,6 +4116,7 @@ function onPointerDown(e){
   if(nowTs-_lastTapAt<60) return;
   _lastTapAt=nowTs;
   Sfx.init(); Sfx.resume();
+  try{ Sfx.syncBgm(); }catch(_){}               // 첫 터치에서 자동 시작(브라우저 정책 대응)
   if(modalOpen()) return;                      // 닉네임·랭킹 창이 떠 있으면 게임 입력은 막는다
   const p=toArt(e);
   if(!isFinite(p.x)||!isFinite(p.y)) return;
@@ -4009,15 +4222,17 @@ document.addEventListener('visibilitychange',()=>{
   lastTs=0;                                  // 돌아왔을 때 dt가 튀지 않게
   if(document.hidden){
     if(state==='playing'){ state='paused'; }
+    Sfx.stopBgm(true);                       // 탭을 가리면 BGM도 멈춘다
   }else{
     Sfx.resume();
+    try{ Sfx.syncBgm(); }catch(e){}
   }
 });
 // iOS 사파리: 홈으로 나가거나 전화가 오면 프레임이 끊긴다 → 시간 기준점을 버리고 돌아온 프레임에서 다시 시작
-window.addEventListener('pagehide',()=>{ lastTs=0; if(state==='playing'){ state='paused'; } });
+window.addEventListener('pagehide',()=>{ lastTs=0; if(state==='playing'){ state='paused'; } Sfx.stopBgm(true); });
 window.addEventListener('blur',()=>{ lastTs=0; });
 window.addEventListener('focus',()=>{ lastTs=0; Sfx.resume(); });
-window.addEventListener('pageshow',()=>{ lastTs=0; Sfx.resume(); });
+window.addEventListener('pageshow',()=>{ lastTs=0; Sfx.resume(); try{ Sfx.syncBgm(); }catch(e){} });
 
 window.addEventListener('resize',()=>{ resizePending=true; });
 window.addEventListener('orientationchange',()=>{ resizePending=true; });
@@ -4112,6 +4327,7 @@ function loop(ts){
     sanitizeState();
     capArrays();
     update(dt);
+    Sfx.syncBgm();                           // 게임 상태를 따라 BGM 유지/정지
     render();
     if(loopErrors>0) loopErrors=0;
   }catch(err){
@@ -4173,6 +4389,8 @@ if(document.fonts && document.fonts.ready){
 /* debug hooks for verification */
 window.LR={
   get state(){ return state; },
+  Sfx,
+  bgm(){ return Sfx.bgmState(); },
   ART, POSES,
   start(){ startGame(); },
   howto(){ state='howto'; },
