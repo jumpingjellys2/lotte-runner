@@ -1267,6 +1267,7 @@ let player={y:0,vy:0,jumps:0,grounded:true,spin:-1,pose:'run'};
 let speed=0;
 let best=getBest();
 let hot=[];               // hit areas for current frame
+let dbgSpawn=0;           // 검증용: 스폰된 장애물 개수
 let tickAcc=0, tickStep=0;
 let demoMode=false, paused=false;
 let weatherMode='auto', weatherNow='clear', realWeather=null;
@@ -1336,14 +1337,35 @@ const MILESTONES=[
   {p:0.9,   text:'곧 칼퇴! 조금만 더!', done:false}
 ];
 
+/* ---------- 난이도 (EASY / NORMAL) ---------- */
+/* EASY: 장애물 스폰 간격을 넓히고 한 번에 하나만, 속도는 시작 -16% · 최고 -23% 수준 */
+const MODES={
+  easy:  {key:'easy',  label:'EASY',   desc:'이지 모드 · 장애물 적음 · 속도 여유', short:'장애물 적음 · 속도 여유',
+          speedMul:0.84, rampMul:0.26, gap0:1.80, gap1:1.20, rest:0.18},
+  normal:{key:'normal',label:'NORMAL', desc:'노멀 모드 · 기본 난이도 그대로', short:'기본 난이도 그대로',
+          speedMul:1.00, rampMul:0.38, gap0:1.30, gap1:0.86, rest:0}
+};
+let difficulty='easy';
+try{ const dv=localStorage.getItem('lotteRunnerDifficulty'); if(dv==='easy'||dv==='normal') difficulty=dv; }catch(e){}
+let modePick=difficulty;
+function modeCfg(){ return MODES[difficulty]||MODES.normal; }
+function setDifficulty(d){
+  difficulty = (d==='normal')?'normal':'easy';
+  modePick = difficulty;
+  try{ localStorage.setItem('lotteRunnerDifficulty',difficulty); }catch(e){}
+}
+function openModeSelect(){ modePick=difficulty; state='mode'; Sfx.init(); Sfx.click(); }
+function chooseDifficulty(d){ setDifficulty(d); startGame(); }
+
 function resetRun(){
   dist=0; prog=0; bonusProg=0; score=0; starsGot=0; hearts=3; fever=0; invuln=0;
   shake=0; flash=0; endTimer=0; ents=[]; parts=[]; floats=[]; toasts=[]; slow=0; icy=0;
   player={y:0,vy:0,jumps:0,grounded:true,spin:-1,pose:'run'};
   nextSpawn=70; nextCollect=110; canTick=0; demoMode=false; paused=false;
   MILESTONES.forEach(m=>m.done=false);
-  speed = W*0.5;
-  totalDist = speed*76;
+  const base = W*0.5;
+  speed = base*modeCfg().speedMul;
+  totalDist = base*76;
 }
 function startGame(){
   resetRun();
@@ -1433,6 +1455,7 @@ const OBS = {
 };
 function spawnObstacle(type,x,alt){
   const d=OBS[type];
+  dbgSpawn++;
   ents.push({kind:'obs',type,x,w:d.w,h:d.h,alt:alt||0,bob:rnd(Math.PI*2),dead:false});
 }
 function spawnShot(type,x,h){
@@ -1448,7 +1471,23 @@ function starArc(x,h){
 
 function spawnPattern(){
   const p = prog;
+  const mc = modeCfg();
   const r=Math.random();
+  if(mc===MODES.easy){
+    // EASY: 한 번에 장애물 하나만 · 연속/높은 장애물 없음 · 가끔 한 번 쉬어감
+    if(r<mc.rest) return;
+    const q=(r-mc.rest)/(1-mc.rest);
+    if(q<0.62){
+      spawnObstacle(pick(['papers','papers','stamp']), W+18);
+    }else if(q<0.86){
+      spawnObstacle('papers', W+18);
+      starArc(W+26, 50);
+    }else{
+      spawnObstacle('phone', W+20, 2+Math.random()*3);   // 낮게 떠서 뛰면 그냥 넘어간다
+      if(Math.random()<0.4) spawnShot('star', W+34, 56);
+    }
+    return;
+  }
   if(r<0.30){
     const t=pick(p<0.2?['papers','papers','stamp']:['papers','stamp','bomb']);
     spawnObstacle(t, W+18);
@@ -1522,7 +1561,8 @@ function update(dt){
       player.spin += dt*7.5;
       if(player.spin>=Math.PI*2) player.spin=-1;
     }
-    speed = W*0.5*(1+prog*0.38)*(fever>0?1.24:1)*(slow>0?0.72:1);
+    const mc=modeCfg();
+    speed = W*0.5*mc.speedMul*(1+prog*mc.rampMul)*(fever>0?1.24:1)*(slow>0?0.72:1);
     dist += speed*dt;
     prog = clamp(dist/totalDist + bonusProg, 0, 1);
 
@@ -1552,8 +1592,8 @@ function update(dt){
     // spawn (스폰하지 못한 채 지나간 지점이 남아 매 프레임 재시도하는 일이 없도록 보정)
     if(dist>=nextSpawn){
       if(ents.length<70) spawnPattern();
-      const gapT = lerp(1.3,0.86,prog)*(0.85+Math.random()*0.4);
-      nextSpawn = dist + Math.max(90, safeNum(speed*gapT, 120));
+      const gapT = lerp(mc.gap0,mc.gap1,prog)*(0.85+Math.random()*0.4);
+      nextSpawn = dist + Math.max(mc.gap0*80, safeNum(speed*gapT, 120));
       if(!isFinite(nextSpawn) || nextSpawn<=dist) nextSpawn = dist + 140;
     }
     if(dist>=nextCollect){
@@ -2094,6 +2134,21 @@ function drawHUD(){
     text('HOT6', bx2+5, by2+2, 6, '#ffd24a');
     text(fever.toFixed(1)+'s', bx2+bw2-5, by2+2, 6, '#ffffff','right');
   }
+
+  drawModeBadge();
+}
+
+/* 현재 난이도 배지 — 하단 왼쪽 땅 아래 여백에 작게 (플레이·HUD를 가리지 않는다) */
+function drawModeBadge(){
+  const easy = difficulty==='easy';
+  const label = modeCfg().label;
+  const fs=6, w=Math.round(textW(label,fs))+8, h=10;
+  const x=5, y=H-14;
+  notch(ctx,x+1,y+1,w,h,'rgba(4,26,16,0.3)',2);
+  notch(ctx,x,y,w,h, easy?'#1f9a3c':'#22317f',2);
+  notch(ctx,x+1,y+1,w-2,h-2, easy?'#eafff0':'#f2efe4',1);
+  text(label,x+w/2,y+2,fs, easy?'#1f7a34':PAL.navy,'center');
+  return {x,y,w,h};
 }
 
 function fmtMoney(n){
@@ -2218,6 +2273,63 @@ function drawCharSelect(){
   });
   hot.push({id:'char_female',x:x,y:ty,w:24,h:30});
   hot.push({id:'char_male',x:x+27,y:ty,w:24,h:30});
+}
+
+/* ---------- 난이도 선택 창 (START → 모드 선택 → 플레이) ---------- */
+function modeSelectLayout(){
+  const wide = W>=320;
+  const winW = Math.min(W-(wide?80:12), 400);
+  const cardH = wide?76:56;
+  const gap = wide?12:8;
+  const top = 4+20+(wide?10:9);
+  const winH = Math.round(top + (wide?cardH:cardH*2+gap) + 22);
+  const x = Math.round(W/2-winW/2);
+  const y = Math.round(clamp(H/2-winH/2-6, 4, Math.max(4,H-winH-4)));
+  const bx = x+14, bw = winW-28;
+  const cards = [MODES.easy,MODES.normal].map((m,i)=>{
+    const cw = wide ? Math.floor((bw-gap)/2) : bw;
+    const cx = wide ? bx+i*(cw+gap) : bx;
+    const cy = y+top+(wide?0:i*(cardH+gap));
+    return {m,cx,cy,cw,ch:cardH};
+  });
+  return {wide,x,y,winW,winH,cards};
+}
+
+function drawModeSelect(){
+  const walkSpan=W+140;
+  drawTitleScene(((time*20+104)%walkSpan)-70);
+  ctx.fillStyle='rgba(5,24,18,0.58)';
+  ctx.fillRect(0,0,W,H);
+  const L=modeSelectLayout();
+  const {x,y,winW,winH}=L;
+  const cx=x+winW/2;
+  pixelWindow(x,y,winW,winH,{barH:20});
+  // 타이틀 바
+  for(let i=0;i<3;i++) drawPlus(ctx,x+10+i*7,y+7,'#2a4fd0','#a8e0ff');
+  text('난이도 선택',cx,y+6,8,'#ffffff','center');
+  const clx=x+winW-16, cly=y+7;
+  for(let i=0;i<4;i++){ R(ctx,'#ffffff',clx+i,cly+i,1,1); R(ctx,'#ffffff',clx+3-i,cly+i,1,1); }
+  hot.push({id:'mode_close',x:clx-5,y:cly-5,w:14,h:14});
+  // 모드 카드
+  L.cards.forEach(({m,cx:ccx,cy,cw:ccw,ch})=>{
+    const sel = modePick===m.key;
+    const easy = m.key==='easy';
+    notch(ctx,ccx+2,cy+3,ccw,ch,'rgba(4,26,16,0.26)',3);
+    notch(ctx,ccx,cy,ccw,ch, sel?PAL.pink:'#cfc6b4',3);
+    notch(ctx,ccx+1,cy+1,ccw-2,ch-2, sel?'#ffeaf3':'#ffffff',2);
+    R(ctx,easy?'#35c93f':PAL.blue, ccx+6, cy+8, 3, ch-16);
+    // 좁은 화면에서 설명이 카드를 넘지 않게: 짧은 문구 → 글자 축소 순으로 맞춘다
+    let dfs = L.wide?7:6, dtext = m.desc;
+    const avail = ccw-40;                     // 왼쪽 여백 + 오른쪽 별(13px) 표시 자리
+    if(textW(dtext,dfs)>avail) dtext = m.short||m.desc;
+    while(dfs>5 && textW(dtext,dfs)>avail) dfs--;
+    text(m.label, ccx+14, cy+(L.wide?18:13), L.wide?13:10, easy?'#1f7a34':PAL.navy);
+    text(dtext, ccx+14, cy+(L.wide?47:32), dfs, '#6d6580');
+    if(sel) starShape(ctx, ccx+ccw-21, cy+Math.round(ch/2)-6, 1, PAL.green,'#c8ff8a',PAL.greenDark,'#0e4a1c');
+    hot.push({id:easy?'mode_easy':'mode_normal',x:ccx,y:cy,w:ccw,h:ch});
+  });
+  text('고른 난이도는 다음에도 기억해요', cx, y+winH-16, 6, '#8b8398','center');
+  hot.push({id:'modeBox',x:x,y:y,w:winW,h:winH});
 }
 
 function drawTitle(){
@@ -2357,6 +2469,7 @@ function drawEnding(win){
   const cx=x+w/2;
   for(let i=0;i<3;i++) drawPlus(ctx,x+10+i*7,y+8,'#2a4fd0','#a8e0ff');
   text(win?'칼퇴 성공!':'야근 확정...',cx,y+6,9,'#ffffff','center');
+  text(modeCfg().label,x+w-30,y+7,6,'#ffe3ef','right');
   heart(ctx,x+w-22,y+7,1.1,win?'#ff2d3f':'#b9566a');
 
   let ly=body.by+7;
@@ -2476,9 +2589,9 @@ function buildResultCard(win){
     g.fillStyle=PAL.navy; g.font='700 40px Galmuri11, monospace';
     g.fillText(v, bx+bwid/2, by+56);
   });
-  // 날짜
+  // 날짜 · 난이도
   g.fillStyle='#6d6580'; g.font='700 24px Galmuri11, monospace';
-  g.fillText(resultStamp(), CW/2, py+940);
+  g.fillText(resultStamp()+'  ·  '+modeCfg().label+' 모드', CW/2, py+940);
   // 제품 한 줄
   const keys=['canCider','saero','milkis','tams','letsbe','hot6'];
   let total=0; keys.forEach(k=>{ total+=ART.ents[k].width*3+16; });
@@ -2553,6 +2666,8 @@ function render(){
 
   if(state==='title'){
     drawTitle();
+  }else if(state==='mode'){
+    drawModeSelect();
   }else if(state==='howto'){
     drawHowTo();
   }else if(state==='win'){
@@ -2575,7 +2690,7 @@ function render(){
       notch(ctx,px+2,py+2,pw-4,ph-4,PAL.blue,3);
       notch(ctx,px+4,py+4,pw-8,24,PAL.pink,2);
       text('일시정지',W/2,py+9,10,'#ffffff','center');
-      text('잠시 숨 고르는 중',W/2,py+34,7,'#bcd4ff','center');
+      text(modeCfg().label+' 모드 · 잠시 숨 고르는 중',W/2,py+34,7,'#bcd4ff','center');
       const bw=pw-40, bx=px+20;
       pixelButton(bx,py+50,0,bw,28,'계속하기',hot,false,PB.green);
       hot.push({id:'resume',x:bx,y:py+50,w:bw,h:28});
@@ -2632,12 +2747,20 @@ function onPointerDown(e){
       const h=hit('weather_'+k);
       if(h&&inside(h,p)){ setWeather(k); return; }
     }
-    if(hit('start')&&inside(hit('start'),p)){ startGame(); return; }
+    if(hit('start')&&inside(hit('start'),p)){ openModeSelect(); return; }
     if(hit('howto')&&inside(hit('howto'),p)){ state='howto'; Sfx.click(); return; }
-    startGame(); return;
+    openModeSelect(); return;
+  }
+  if(state==='mode'){
+    if(hit('mode_easy')&&inside(hit('mode_easy'),p)){ chooseDifficulty('easy'); return; }
+    if(hit('mode_normal')&&inside(hit('mode_normal'),p)){ chooseDifficulty('normal'); return; }
+    if(hit('mode_close')&&inside(hit('mode_close'),p)){ state='title'; Sfx.click(); return; }
+    const box=hit('modeBox');
+    if(!(box&&inside(box,p))){ state='title'; Sfx.click(); }   // 창 밖을 누르면 닫기
+    return;
   }
   if(state==='howto'){
-    if(hit('start')&&inside(hit('start'),p)){ startGame(); return; }
+    if(hit('start')&&inside(hit('start'),p)){ openModeSelect(); return; }
     if(hit('back')&&inside(hit('back'),p)){ state='title'; Sfx.click(); return; }
     return;
   }
@@ -2673,11 +2796,24 @@ if(!window.PointerEvent){
 }
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
+  if(state==='mode'){
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD'].includes(e.code)){
+      e.preventDefault();
+      modePick = modePick==='easy'?'normal':'easy';
+      Sfx.init(); Sfx.tick();
+      return;
+    }
+    if(e.code==='Digit1'||e.code==='Numpad1'){ e.preventDefault(); chooseDifficulty('easy'); return; }
+    if(e.code==='Digit2'||e.code==='Numpad2'){ e.preventDefault(); chooseDifficulty('normal'); return; }
+    if(['Space','Enter','NumpadEnter'].includes(e.code)){ e.preventDefault(); chooseDifficulty(modePick); return; }
+    if(e.code==='Escape'){ e.preventDefault(); state='title'; Sfx.click(); return; }
+    return;
+  }
   if(['Space','ArrowUp','KeyW','Enter'].includes(e.code)){
     e.preventDefault();
     Sfx.init(); Sfx.resume();
-    if(state==='title'){ startGame(); return; }
-    if(state==='howto'){ startGame(); return; }
+    if(state==='title'){ openModeSelect(); return; }
+    if(state==='howto'){ openModeSelect(); return; }
     if(state==='win'||state==='over'){ startGame(); return; }
     if(state==='paused'){ state='playing'; return; }
     if(state==='playing'){ jump(); return; }
@@ -2940,6 +3076,19 @@ window.LR={
   },
   character(){ return character; },
   setCharacter(c){ saveCharacter(c==='male'?'male':'female'); },
+  difficulty(){ return difficulty; },
+  setDifficulty(d){ setDifficulty(d); },
+  openMode(){ openModeSelect(); },
+  modeWindow(){ return {state, pick:modePick, layout:modeSelectLayout(), hot:hot.filter(h=>/^mode/.test(h.id)).map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h}))}; },
+  chooseMode(d){ chooseDifficulty(d); },
+  speedNow(){ return speed; },
+  totalDist(){ return totalDist; },
+  spawnCount(){ return dbgSpawn; },
+  resetSpawn(){ dbgSpawn=0; },
+  clearObs(){ ents=ents.filter(e=>e.kind!=='obs'); },
+  tick(dt){ sanitizeState(); capArrays(); update(dt||1/60); },
+  hits(){ return hot.map(h=>({id:h.id,x:h.x,y:h.y,w:h.w,h:h.h})); },
+  measure(s,size){ return textW(s,size); },
   frames(){ return frameCount; },
   errors(){ return LOOP_ERR_LOG.slice(); },
   counts(){ return {ents:ents.length, parts:parts.length, floats:floats.length, toasts:toasts.length, wparts:wparts.length}; },
