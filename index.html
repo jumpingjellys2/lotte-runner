@@ -21,13 +21,96 @@
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
   canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none;outline:none}
   #boot{position:fixed;inset:0;display:grid;place-items:center;background:#12805e;color:#bff2d5;
-        font-size:13px;letter-spacing:2px;transition:opacity .35s ease;z-index:5}
+        font-size:13px;letter-spacing:2px;transition:opacity .35s ease;z-index:5;pointer-events:none}
   #boot.gone{opacity:0;pointer-events:none}
+
+  /* ---------- 🏆 랭킹 · 닉네임 (HTML 오버레이) ---------- */
+  #ui{position:fixed;inset:0;z-index:30;display:none;pointer-events:none;
+      font-family:Galmuri11,'DungGeunMo',monospace;color:#22317f}
+  #ui.on{display:block}
+  .modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+         padding:14px 12px;background:rgba(4,20,16,0.66);pointer-events:auto;overflow:auto;
+         -webkit-overflow-scrolling:touch}
+  .modal[hidden]{display:none}
+  .sheet{width:100%;max-width:322px;background:#fbf5e9;border:3px solid #22317f;border-radius:4px;
+         box-shadow:0 0 0 3px #ffffff, 7px 9px 0 rgba(3,26,20,0.35);overflow:hidden}
+  .sheet.wide{max-width:352px}
+  .sheetbar{display:flex;align-items:center;justify-content:space-between;gap:8px;
+            background:#fe609b;border-bottom:3px solid #22317f;padding:7px 10px}
+  .sheetbar b{color:#ffffff;font-size:14px;letter-spacing:1px;font-weight:normal}
+  .x{border:0;background:transparent;color:#ffffff;font-family:inherit;font-size:15px;line-height:1;
+     padding:2px 5px;cursor:pointer;-webkit-appearance:none}
+  .sheetbody{padding:12px 12px 14px}
+  .hint{margin:0 0 9px;font-size:11px;line-height:1.5;color:#6d6580}
+  #nickInput{display:block;width:100%;box-sizing:border-box;font-family:inherit;font-size:16px;
+             color:#22317f;background:#ffffff;border:3px solid #22317f;border-radius:3px;padding:8px 9px;
+             outline:none;-webkit-appearance:none;-webkit-user-select:text;user-select:text}
+  #nickInput::placeholder{color:#b4adc4}
+  .btns{display:flex;gap:7px;margin-top:11px}
+  .pbtn{flex:1 1 0;min-width:0;font-family:inherit;font-size:14px;line-height:1.1;padding:10px 6px;
+        color:#fffbe8;background:#8dbb3f;border:3px solid #24301c;border-bottom-width:5px;border-radius:3px;
+        cursor:pointer;-webkit-appearance:none}
+  .pbtn:active{transform:translateY(2px);border-bottom-width:3px}
+  .pbtn.pink{background:#fe609b;border-color:#4a1030;color:#ffffff}
+  .pbtn.cream{background:#e6ddca;border-color:#8c8271;color:#2b2540}
+  .ranklist{border:3px solid #22317f;border-radius:3px;background:#ffffff;overflow:auto;
+            max-height:min(50vh,330px);-webkit-overflow-scrolling:touch}
+  .rhead,.rrow{display:grid;grid-template-columns:20px 1fr 42px 26px 62px 32px;gap:3px;align-items:center;
+               padding:6px 6px;font-size:11px;line-height:1.2}
+  .rhead{position:sticky;top:0;z-index:1;background:#e9e1cf;color:#6d6580;
+         border-bottom:2px solid #c9c0ad;font-size:10px}
+  .rrow{border-top:1px solid #f0e9db;color:#22317f}
+  .rrow.me{background:#fff2f8}
+  .rrow.over{color:#8b8398}
+  .rrow .rk{text-align:center;color:#8b8398;font-size:11px}
+  .rrow.top1 .rk{color:#c93470}
+  .rrow.top2 .rk{color:#a0742a}
+  .rrow.top3 .rk{color:#6f7f96}
+  .rrow .nk{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rrow .df{font-size:9px;color:#8b8398;overflow:hidden}
+  .rrow .ht{color:#e8262f;font-size:10px;letter-spacing:-1px;text-align:center}
+  .rrow.over .ht{color:#c9b4bd}
+  .rrow .sc{text-align:right;font-size:11px}
+  .rrow .dt{text-align:right;font-size:9px;color:#8b8398}
+  .rempty{padding:20px 10px;text-align:center;font-size:12px;line-height:1.7;color:#8b8398}
+  .ranknote{margin-top:7px;font-size:10px;color:#8b8398;text-align:center}
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="game" aria-label="잠실 출근·칼퇴 픽셀 러너 게임"></canvas></div>
 <div id="boot">LOADING…</div>
+
+<!-- 랭킹 · 닉네임 (HTML 오버레이: iOS 미니앱 WKWebView에서도 input이 정상 동작) -->
+<div id="ui">
+  <div id="modalNick" class="modal" hidden role="dialog" aria-modal="true" aria-label="닉네임 설정">
+    <div class="sheet">
+      <div class="sheetbar"><b>내 닉네임</b><button type="button" class="x" data-act="close" aria-label="닫기">✕</button></div>
+      <div class="sheetbody">
+        <p class="hint">명예의 전당에 남을 이름이에요. 최대 10자.</p>
+        <input id="nickInput" type="text" maxlength="10" placeholder="예: 칼퇴요정"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+        <div class="btns">
+          <button type="button" class="pbtn pink" data-act="nick-save">저장</button>
+          <button type="button" class="pbtn cream" data-act="nick-skip">나중에</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalRank" class="modal" hidden role="dialog" aria-modal="true" aria-label="랭킹">
+    <div class="sheet wide">
+      <div class="sheetbar"><b>🏆 명예의 전당</b><button type="button" class="x" data-act="close" aria-label="닫기">✕</button></div>
+      <div class="sheetbody">
+        <div id="rankList" class="ranklist"></div>
+        <div id="rankNote" class="ranknote"></div>
+        <div class="btns">
+          <button type="button" class="pbtn cream" data-act="nick-open">닉네임 변경</button>
+          <button type="button" class="pbtn green" data-act="close">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
 <script>
 'use strict';
 /* ============================================================
@@ -38,6 +121,31 @@
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d', { alpha: false });
 const boot = document.getElementById('boot');
+
+/* ============================================================
+   ☁️ 온라인 랭킹 설정 (Supabase)  — 윤승 님 프로젝트 연결됨
+   ------------------------------------------------------------
+   `sb_publishable_...` 형식 키는 REST 호출 시 **apikey 헤더**로만 보냅니다.
+   (Authorization: Bearer 에 넣으면 JWT 파싱 오류가 날 수 있음)
+   네트워크 실패·오프라인·미니앱·테이블 미생성 시에는 자동으로
+   localStorage('lotteRunnerRanks') 폴백으로 동작합니다.
+
+   테이블(Supabase SQL Editor에서 한 번):
+     create table if not exists public.scores (
+       id         bigint generated by default as identity primary key,
+       nickname   text        not null,
+       mode       text        not null default 'easy',   -- 'easy' | 'normal'
+       score      integer     not null,
+       hearts     integer     not null default 0,
+       created_at timestamptz not null default now()
+     );
+     alter table public.scores enable row level security;
+     create policy "scores_read"   on public.scores for select using (true);
+     create policy "scores_insert" on public.scores for insert with check (true);
+   ============================================================ */
+const SUPABASE_URL = 'https://poqisxptpkuurzfhsalm.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_1gnmXLFyKYTOwN3MdLoNzg_UYQqrilo';
+const SUPABASE_TABLE = 'scores';  // 랭킹 테이블 이름
 
 let W = 195, H = 422, P = 2, DPR = 1;
 let groundY = 364, playerX = 47;
@@ -172,6 +280,264 @@ function toggleMute(){
 function getBest(){ try{ return parseInt(localStorage.getItem('lotteRunnerBest')||'0',10)||0; }catch(e){ return 0; } }
 function setBest(v){ try{ if(v>getBest()) localStorage.setItem('lotteRunnerBest', String(v)); }catch(e){} }
 try{ Sfx.muted = localStorage.getItem('lotteRunnerMuted')==='1'; }catch(e){}
+
+/* ============================================================
+   🏆 랭킹 · 닉네임  (localStorage 저장 · Supabase 연동 준비)
+   ============================================================ */
+const RANK_KEY='lotteRunnerRanks';
+const NICK_KEY='lotteRunnerNick';
+const NICK_ASKED_KEY='lotteRunnerNickAsked';
+const RANK_KEEP=50;              // 이 기기에 남겨 두는 기록 수
+const RANK_TOP=10;               // 보여 주는 순위
+
+function rankOnline(){ return !!(SUPABASE_URL && SUPABASE_ANON_KEY); }
+
+/* ---------- 닉네임 ---------- */
+function nickGet(){
+  try{ return String(localStorage.getItem(NICK_KEY)||'').replace(/\s+/g,' ').trim().slice(0,10); }catch(e){ return ''; }
+}
+function playerNick(){ return nickGet() || '러너'; }
+function nickSet(v){
+  const n=String(v==null?'':v).replace(/\s+/g,' ').trim().slice(0,10);
+  try{ if(n) localStorage.setItem(NICK_KEY,n); else localStorage.removeItem(NICK_KEY); }catch(e){}
+  return n;
+}
+function nickAsked(){ try{ return localStorage.getItem(NICK_ASKED_KEY)==='1'; }catch(e){ return false; } }
+function markNickAsked(){ try{ localStorage.setItem(NICK_ASKED_KEY,'1'); }catch(e){} }
+function shouldAskNick(){ return !nickGet() && !nickAsked(); }
+
+/* ---------- 기록 정규화 · 정렬 ---------- */
+/* 로컬 기록(nick·difficulty)과 서버 기록(nickname·mode)을 같은 모양으로 맞춘다 */
+function rankNorm(r){
+  r=r||{};
+  const sc=Math.round(Number(r.score));
+  const dt=String(r.date||r.created_at||'');
+  const mode=String(r.mode||r.difficulty||'easy').toLowerCase();
+  return {
+    nick:(String(r.nickname||r.nick||'러너').replace(/\s+/g,' ').trim().slice(0,10))||'러너',
+    score:(isFinite(sc)&&sc>0)?sc:0,
+    difficulty:(mode==='normal')?'normal':'easy',
+    hearts:clamp(Math.round(Number(r.hearts)||0),0,3),
+    result:(r.result==='over')?'over':'win',
+    date:dt
+  };
+}
+function rankSort(a,b){
+  if(b.score!==a.score) return b.score-a.score;
+  return String(a.date).localeCompare(String(b.date));
+}
+function rankLocalAll(){
+  try{
+    const arr=JSON.parse(localStorage.getItem(RANK_KEY)||'[]');
+    if(!Array.isArray(arr)) return [];
+    return arr.map(rankNorm).sort(rankSort).slice(0,RANK_KEEP);
+  }catch(e){ return []; }
+}
+function rankLocalPush(entry){
+  const list=rankLocalAll();
+  list.push(rankNorm(entry));
+  list.sort(rankSort);
+  if(list.length>RANK_KEEP) list.length=RANK_KEEP;
+  try{ localStorage.setItem(RANK_KEY, JSON.stringify(list)); }catch(e){}
+  return list;
+}
+/* 이 기기 기록에서 내 닉네임의 가장 높은 순위 */
+function myRankPos(){
+  const nick=playerNick();
+  const list=rankLocalAll();
+  for(let i=0;i<list.length;i++){ if(list[i].nick===nick) return i+1; }
+  return 0;
+}
+
+/* ---------- Supabase REST (테이블: scores) ---------- */
+function rankRestUrl(query){
+  return String(SUPABASE_URL||'').replace(/\/+$/,'')+'/rest/v1/'+SUPABASE_TABLE+(query||'');
+}
+/* 응답이 영영 안 오면 랭킹 화면이 «불러오는 중»에 멈추지 않게 스스로 끊는다 */
+function rankFetch(url,opts,ms){
+  const o=Object.assign({}, opts||{});
+  let ctl=null, timer=null;
+  try{ if(typeof AbortController!=='undefined'){ ctl=new AbortController(); o.signal=ctl.signal; } }catch(e){}
+  if(ctl){
+    timer=setTimeout(()=>{ try{ ctl.abort(); }catch(e){} }, ms||4500);
+  }
+  const done=()=>{ if(timer){ clearTimeout(timer); timer=null; } };
+  return fetch(url,o).then(r=>{ done(); return r; }, e=>{ done(); throw e; });
+}
+function rankHeaders(extra){
+  /* publishable 키는 apikey 헤더로만 — Authorization(Bearer)은 보내지 않는다 */
+  const h={ 'apikey':SUPABASE_ANON_KEY };
+  if(extra) Object.keys(extra).forEach(k=>{ h[k]=extra[k]; });
+  return h;
+}
+async function rankRemoteSubmit(entry){
+  if(!rankOnline()) return {ok:false, reason:'offline'};
+  try{
+    const res=await rankFetch(rankRestUrl(''),{
+      method:'POST',
+      headers:rankHeaders({'Content-Type':'application/json','Prefer':'return=minimal'}),
+      body:JSON.stringify([{
+        nickname:entry.nick, mode:entry.difficulty,
+        score:entry.score, hearts:entry.hearts, created_at:entry.date
+      }])
+    });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    return {ok:true};
+  }catch(e){ return {ok:false, reason:(e&&e.message)||'error'}; }
+}
+async function rankRemoteList(limit){
+  if(!rankOnline()) return null;
+  const n=limit||RANK_TOP;
+  const q='?select=nickname,mode,score,hearts,created_at&order=score.desc&limit='+n;
+  try{
+    const res=await rankFetch(rankRestUrl(q),{ headers:rankHeaders() });
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    const rows=await res.json();
+    if(!Array.isArray(rows)) return null;
+    return rows.map(rankNorm).sort(rankSort).slice(0,n);
+  }catch(e){ return null; }
+}
+async function rankTop(limit){
+  const remote=await rankRemoteList(limit);
+  return remote || rankLocalAll().slice(0,limit||RANK_TOP);
+}
+/* 엔딩에서 호출: 온라인이면 서버에도 올리고, 항상 이 기기에도 남긴다 */
+async function rankSubmit(entry){
+  const local=rankLocalPush(entry);
+  const remote=await rankRemoteSubmit(entry);
+  return {local, remote};
+}
+
+/* ---------- 랭킹 · 닉네임 오버레이 UI ---------- */
+let uiRoot=null, modalNick=null, modalRank=null, nickInput=null, rankListEl=null, rankNoteEl=null;
+let nickAfterStart=false;      // START 직전에 뜬 닉네임 창인지
+let nickFrom='title';         // 닉네임 창을 연 곳: title · rank
+
+function modalOpen(){ return !!(uiRoot && uiRoot.classList.contains('on')); }
+function showModal(el){
+  if(!el||!uiRoot) return;
+  uiRoot.classList.add('on');
+  [modalNick,modalRank].forEach(m=>{ if(m) m.hidden=(m!==el); });
+  try{ el.scrollTop=0; }catch(e){}
+}
+function closeModals(){
+  if(!uiRoot) return;
+  uiRoot.classList.remove('on');
+  [modalNick,modalRank].forEach(m=>{ if(m) m.hidden=true; });
+}
+
+function openNickModal(opts){
+  if(!modalNick) return;
+  nickAfterStart=!!(opts&&opts.afterStart);
+  nickFrom=(modalRank && !modalRank.hidden)?'rank':'title';
+  if(nickInput) nickInput.value=nickGet();
+  showModal(modalNick);
+  setTimeout(()=>{ try{ nickInput.focus({preventScroll:true}); nickInput.select(); }catch(e){} },80);
+}
+function commitNick(skip){
+  const before=nickGet();
+  const after=skip?before:nickSet(nickInput?nickInput.value:'');
+  markNickAsked();
+  closeModals();
+  Sfx.init(); Sfx.click();
+  if(!skip && after && after!==before){
+    toasts.push({text:'닉네임 · '+after, life:1.8, max:1.8, small:true});
+  }
+  if(nickAfterStart){ nickAfterStart=false; openModeSelect(); }
+  else if(nickFrom==='rank'){ openRankBoard(); }   // 랭킹 보드에서 바꿨으면 보드로 돌아간다
+  nickFrom='title';
+}
+
+function escHTML(s){
+  return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmtDateShort(d){
+  if(!d) return '-';
+  const t=new Date(d);
+  if(isNaN(t.getTime())) return '-';
+  const p=n=>String(n).padStart(2,'0');
+  return p(t.getMonth()+1)+'.'+p(t.getDate());
+}
+function rankHeartStr(h){
+  const n=clamp(Math.round(h)||0,0,3);
+  return n? new Array(n+1).join('♥') : '—';
+}
+function rankRowHTML(r,i){
+  const me=(r.nick===playerNick());
+  const cls='rrow'+(me?' me':'')+(r.result==='over'?' over':'')+(i<3?' top'+(i+1):'');
+  return '<div class="'+cls+'">'
+    + '<span class="rk">'+(i+1)+'</span>'
+    + '<span class="nk" title="'+escHTML(r.nick)+'">'+escHTML(r.nick)+'</span>'
+    + '<span class="df">'+String(r.difficulty).toUpperCase()+'</span>'
+    + '<span class="ht">'+rankHeartStr(r.hearts)+'</span>'
+    + '<span class="sc">'+fmtMoney(r.score)+'</span>'
+    + '<span class="dt">'+fmtDateShort(r.date)+'</span>'
+    + '</div>';
+}
+function renderRankList(list,note){
+  if(!rankListEl) return;
+  const rows=(list||[]).slice(0,RANK_TOP);
+  if(!rows.length){
+    rankListEl.innerHTML='<div class="rempty">아직 기록이 없어요.<br>첫 칼퇴 기록을 남겨 보세요!</div>';
+  }else{
+    rankListEl.innerHTML='<div class="rhead"><span>#</span><span>닉네임</span><span>난이도</span><span>♥</span><span>점수</span><span>날짜</span></div>'
+      + rows.map(rankRowHTML).join('');
+  }
+  if(rankNoteEl) rankNoteEl.textContent=note||'';
+}
+async function openRankBoard(){
+  if(!modalRank) return;
+  Sfx.init(); Sfx.click();
+  const local=rankLocalAll().slice(0,RANK_TOP);
+  renderRankList(local, rankOnline()?'실시간 랭킹 불러오는 중…':'이 기기에 저장된 기록');
+  showModal(modalRank);
+  if(!rankOnline()) return;
+  const remote=await rankRemoteList(RANK_TOP);
+  if(remote) renderRankList(remote,'실시간 랭킹 · TOP '+RANK_TOP);
+  else renderRankList(local,'연결 실패 · 이 기기에 저장된 기록');
+}
+
+function initRankUI(){
+  uiRoot=document.getElementById('ui');
+  if(!uiRoot) return;
+  modalNick=document.getElementById('modalNick');
+  modalRank=document.getElementById('modalRank');
+  nickInput=document.getElementById('nickInput');
+  rankListEl=document.getElementById('rankList');
+  rankNoteEl=document.getElementById('rankNote');
+  /* 오버레이 안에서 시작된 터치가 캔버스·window 핸들러(점프/START)로 새지 않게 막는다 */
+  const swallow=e=>{ if(e&&e.stopPropagation) e.stopPropagation(); };
+  ['pointerdown','touchstart','mousedown','touchmove','click'].forEach(t=>{
+    uiRoot.addEventListener(t,swallow,{passive:true});
+  });
+  uiRoot.addEventListener('click',e=>{
+    const t=e.target;
+    if(t && t.classList && t.classList.contains('modal')){    // 바깥 어두운 곳을 누르면 닫기
+      if(t===modalNick && nickAfterStart) commitNick(true);
+      else closeModals();
+      return;
+    }
+    const b=(t&&t.closest)?t.closest('[data-act]'):null;
+    if(!b) return;
+    const act=b.getAttribute('data-act');
+    if(act==='close'){ closeModals(); Sfx.click(); }
+    else if(act==='nick-save'){ commitNick(false); }
+    else if(act==='nick-skip'){ commitNick(true); }
+    else if(act==='nick-open'){ openNickModal({}); }
+    else if(act==='rank-open'){ openRankBoard(); }
+  });
+  if(nickInput){
+    nickInput.addEventListener('keydown',e=>{
+      if(e.key==='Enter'||e.code==='Enter'){ e.preventDefault(); commitNick(false); }
+      else if(e.key==='Escape'){ e.preventDefault(); closeModals(); }
+      e.stopPropagation();
+    });
+    nickInput.addEventListener('input',()=>{
+      if(nickInput.value.length>10) nickInput.value=nickInput.value.slice(0,10);
+    });
+  }
+}
+initRankUI();
 
 /* ============================================================
    PALETTE
@@ -685,6 +1051,25 @@ function heart(g,x,y,s,fill,edge){
     if(rows[r][c]==='1'){ g.fillStyle=fill; g.fillRect(x+c*s,y+r*s,s,s); }
   }
   if(edge){ g.fillStyle=edge; }
+}
+/* 7×8 픽셀 트로피 (이모지 대신 캔버스에 직접 그린다) */
+function pixelTrophy(g,x,y,col,light){
+  const rows=[
+    '##...##',
+    '#######',
+    '#######',
+    '.#####.',
+    '..###..',
+    '...#...',
+    '..###..',
+    '#######'
+  ];
+  g.fillStyle=col||'#2b2540';
+  for(let r=0;r<rows.length;r++){
+    const row=rows[r];
+    for(let c=0;c<row.length;c++) if(row[c]==='#') g.fillRect(x+c,y+r,1,1);
+  }
+  if(light){ g.fillStyle=light; g.fillRect(x+2,y+1,1,1); g.fillRect(x+1,y+3,1,1); }
 }
 function starShape(g,x,y,s,fill,light,dark,edge){
   const rows=[
@@ -1482,6 +1867,54 @@ let nextSpawn=0, nextCollect=0, canTick=0;
 let player={y:0,vy:0,jumps:0,grounded:true,spin:-1,pose:'run'};
 let speed=0;
 let best=getBest();
+
+/* ---------- 하트 가중치 (완주 보너스) ----------
+   1개 ×1.00 · 2개 ×1.15 · 3개 ×1.30 — 남은 하트가 많을수록 짜릿한 보너스 */
+const HEART_BONUS={1:0, 2:0.15, 3:0.30};
+let baseScore=0;          // 가중치 적용 전 점수
+let heartBonusRate=0;     // 적용된 보너스 비율(0 · 0.15 · 0.30)
+let rankSubmitted=false;  // 엔딩당 한 번만 랭킹에 올린다
+let rankPosRemote=0;      // 온라인 랭킹에서 내 순위(서버 응답이 오면 채워진다)
+let rankRemoteOk=false;   // 이번 판 기록이 서버에 올라갔는지
+function heartBonusFor(h){ return HEART_BONUS[clamp(Math.round(h)||0,0,3)]||0; }
+function heartBonusPct(rate){ return Math.max(0, Math.round((rate||0)*100)); }
+function heartBonusLabel(rate){ return rate>0 ? '+'+heartBonusPct(rate)+'%' : '없음'; }
+function applyHeartBonus(){
+  baseScore=Math.max(0, Math.round(score));
+  heartBonusRate=heartBonusFor(hearts);
+  score=Math.round(baseScore*(1+heartBonusRate));
+  return {base:baseScore, rate:heartBonusRate, score};
+}
+function rankEntryFromRun(result){
+  return {
+    nick:playerNick(),
+    score:Math.max(0, Math.round(score)),
+    difficulty:difficulty,
+    hearts:clamp(Math.round(hearts)||0,0,3),
+    result:result,
+    date:new Date().toISOString()
+  };
+}
+function finishRun(result){
+  if(rankSubmitted) return;
+  rankSubmitted=true;
+  try{
+    const entry=rankEntryFromRun(result);
+    const p=rankSubmit(entry);                    // 서버가 없거나 실패해도 조용히 로컬 기록만 남긴다
+    if(p&&p.then) p.then(res=>{
+      if(!res || !res.remote || !res.remote.ok) return;
+      rankRemoteOk=true;
+      rankRemoteList(RANK_TOP).then(list=>{
+        if(!list) return;
+        for(let i=0;i<list.length;i++){ if(list[i].nick===entry.nick){ rankPosRemote=i+1; break; } }
+      }).catch(()=>{});
+    }).catch(()=>{});
+  }catch(e){}
+  if(result==='win' && heartBonusRate>0){
+    flash=Math.max(flash,0.5);
+    toasts.push({text:'하트 '+hearts+'개 보너스 +'+heartBonusPct(heartBonusRate)+'%!', life:1.7, max:1.7, small:true});
+  }
+}
 let hot=[];               // hit areas for current frame
 let dbgSpawn=0;           // 검증용: 스폰된 장애물 개수
 let tickAcc=0, tickStep=0;
@@ -1527,16 +1960,7 @@ function cycleWeather(){
   setWeather(order[(order.indexOf(weatherMode)+1)%4]);
 }
 async function fetchWeather(){
-  try{
-    const ctl = new AbortController();
-    const timer = setTimeout(()=>ctl.abort(), 4500);
-    const res = await fetch('https://api.open-meteo.com/v1/forecast?latitude=37.5133&longitude=127.1001&current=weather_code,is_day', {signal:ctl.signal});
-    clearTimeout(timer);
-    const j = await res.json();
-    const code = j && j.current ? j.current.weather_code : 0;
-    realWeather = ((code>=71&&code<=77)||(code>=85&&code<=86)) ? 'snow'
-                : (((code>=51&&code<=67)||(code>=80&&code<=82)||(code>=95)) ? 'rain' : 'clear');
-  }catch(e){ realWeather='clear'; }
+  realWeather='clear';        // 외부 네트워크 없이 동작(미니앱 WKWebView 호환): 날씨는 직접 고르는 모드 사용
   weatherNow=effectiveWeather();
   buildWeatherParts();
   return realWeather;
@@ -1574,11 +1998,13 @@ function openModeSelect(){
   // 엔딩(결과 화면)에서 '다시 하기'로 올 때도 직전 판의 밤하늘·점수가 남지 않게 정리
   if(state==='win'||state==='over'||state==='dying') resetRun();
   modePick=difficulty; state='mode'; Sfx.init(); Sfx.click();
+  if(shouldAskNick()) openNickModal({afterStart:true});   // START 직전, 닉네임이 없으면 한 번만 물어본다
 }
 function chooseDifficulty(d){ setDifficulty(d); startGame(); }
 
 function resetRun(){
   dist=0; prog=0; bonusProg=0; score=0; starsGot=0; hearts=3; fever=0; invuln=0;
+  baseScore=0; heartBonusRate=0; rankSubmitted=false; rankPosRemote=0; rankRemoteOk=false;
   shake=0; flash=0; endTimer=0; ents=[]; parts=[]; floats=[]; toasts=[]; slow=0; icy=0;
   boss=null; bossGate=null; bossDefeated=0; bullets=[]; eshots=[];
   weapon={key:'base',timer:0}; attackCd=0; killFx=0; hitCombo=0;
@@ -2104,16 +2530,21 @@ function update(dt){
     endTimer-=dt;
     player.spin=-1;
     if(endTimer<=0){
+      baseScore=Math.max(0,Math.round(score));
+      heartBonusRate=0;                       // 하트 0 → 가중치 없음
       setBest(score); best=getBest();
       state='over'; Sfx.over();
+      finishRun('over');
     }
   }
   if(state==='winning'){
     endTimer+=dt;
     player.spin=-1;
     if(endTimer>1.1){
+      applyHeartBonus();                      // 완주: 남은 하트 보너스 적용
       setBest(score); best=getBest();
       state='win'; Sfx.win();
+      finishRun('win');
       for(let i=0;i<40;i++){
         parts.push({x:rnd(W),y:-rnd(60),vx:rnd(30,-30),vy:rnd(90,40),life:rnd(3.2,2),max:3.2,size:rnd(3,1)|0,
           col:pick(['#fe609b','#ffd34d','#8ff06a','#8fd8ff','#ffffff']),g:40,confetti:true});
@@ -2981,6 +3412,7 @@ function drawTitle(){
   pixelButton(bx,by,0,bw,bh,'START',hot);
   hot.push({id:'start',x:bx,y:by,w:bw,h:bh});
   // how to play chip (skipped when the screen is too short)
+  drawTitleTags(win);            // 🏆 랭킹 · 닉네임은 화면이 짧아도 항상 보이게 먼저 그린다
   const hy=by+bh+Math.round(7*k);
   const hint='HOW TO PLAY';
   const hfs=Math.max(6,Math.round(7*k));
@@ -3006,6 +3438,49 @@ function drawTitle(){
     starShape(ctx,Math.round(sx),Math.round(sy),0.5,'#a8ff7a','#ffffff',null,null);
     ctx.globalAlpha=1;
   }
+}
+
+/* 타이틀 화면의 [🏆 랭킹] [닉네임] 칩 — 캐릭터 선택 아래 왼쪽에 놓고, 창과 겹치면 다른 자리로 피한다 */
+function drawTitleTags(win){
+  const cw=Math.min(66, W-12), ch=14, gap=4;
+  const chBox={x:6, y:6, w:57, h:40};
+  const hitRect=(a,b)=> a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y;
+  const cands=[
+    {x:6, y:48},
+    {x:6, y:Math.max(48, groundY-2*ch-gap-12)},
+    {x:Math.max(6, W-cw-6), y:48}
+  ];
+  let box=cands[0];
+  const area={w:cw,h:ch*2+gap};
+  for(const c of cands){
+    const r={x:c.x,y:c.y,w:cw,h:area.h};
+    if(!hitRect(r,win) && !hitRect(r,chBox)){ box=c; break; }
+  }
+  const x=box.x, y0=box.y;
+  // 🏆 랭킹
+  notch(ctx,x+1,y0+2,cw,ch,'rgba(4,30,20,0.45)',2);
+  notch(ctx,x,y0,cw,ch,PAL.navy,2);
+  notch(ctx,x+2,y0+2,cw-4,ch-4,'#fff2f8',1);
+  {
+    const fs=8, lw=textW('랭킹',fs), tw=7+4+lw;
+    const tx=Math.round(x+(cw-tw)/2);
+    pixelTrophy(ctx,tx,Math.round(y0+ch/2-4),'#c93470','#ffffff');
+    text('랭킹',tx+11,Math.round(y0+ch/2-fs/2),fs,'#c93470');
+  }
+  hot.push({id:'rankBtn',x:x,y:y0,w:cw,h:ch});
+  // 닉네임 (설정 전에는 '닉네임', 설정 후에는 내 이름)
+  const y1=y0+ch+gap;
+  const has=nickGet();
+  notch(ctx,x+1,y1+2,cw,ch,'rgba(4,30,20,0.45)',2);
+  notch(ctx,x,y1,cw,ch,has?PAL.pinkDark:'#22317f',2);
+  notch(ctx,x+2,y1+2,cw-4,ch-4,has?'#ffffff':PAL.cream,1);
+  {
+    let label=has?has:'닉네임';
+    let fs=7;
+    while(fs>5 && textW(label,fs)>cw-10) fs--;
+    text(label,x+cw/2,y1+Math.round(ch/2-fs/2),fs,has?'#22317f':'#6d6580','center');
+  }
+  hot.push({id:'nickBtn',x:x,y:y1,w:cw,h:ch});
 }
 
 function drawSoundBtn(x,y,hits){
@@ -3097,9 +3572,9 @@ function drawEnding(win){
   drawParticles();
 
   const w=Math.min(W-20, 300);
-  const h=win?244:238;
+  const h=Math.min(H-10, win?284:280);
   const x=Math.round(W/2-w/2);
-  const y=Math.round(H/2-h/2-4);
+  const y=Math.round(clamp(H/2-h/2-4, 4, Math.max(4,H-h-4)));
   const body=pixelWindow(x,y,w,h,{barH:22});
   const cx=x+w/2;
   for(let i=0;i<3;i++) drawPlus(ctx,x+10+i*7,y+8,'#2a4fd0','#a8e0ff');
@@ -3128,25 +3603,66 @@ function drawEnding(win){
   text('오늘의 칭호',cx,ly,6,'#8b8398','center'); ly+=9;
   text(rank[0],cx,ly,11,win?'#c22a63':'#4a3f66','center'); ly+=19;
 
-  const rows=[['점수',fmtMoney(score)],['별',String(starsGot)+'개'],['최고',fmtMoney(best)]];
-  rows.forEach(([k,v],i)=>{
+  /* 영수증: 기본 점수 → 남은 하트 보너스 → 최종 점수 → 별 → 최고 */
+  const bonusTxt = win ? heartBonusLabel(heartBonusRate) : '없음';
+  const rows=[
+    ['기본 점수', fmtMoney(baseScore), false],
+    ['남은 하트 보너스 ♥×'+hearts, bonusTxt, false],
+    ['최종 점수', fmtMoney(score), true],
+    ['별', String(starsGot)+'개', false],
+    ['최고', fmtMoney(best), false]
+  ];
+  rows.forEach(([k,v,hi],i)=>{
     const ry=ly+i*11;
-    text(k,x+20,ry,7,'#6d6580');
-    text(v,x+w-20,ry,7,PAL.navy,'right');
-    R(ctx,'#e2d9c8',x+18,ry+9,w-36,1);
+    if(hi) R(ctx,'rgba(254,96,155,0.14)',x+15,ry-2,w-30,12);
+    text(k,x+20,ry,7,hi?'#c93470':'#6d6580');
+    text(v,x+w-20,ry,hi?9:7,hi?'#c93470':PAL.navy,'right');
+    if(!hi) R(ctx,'#e2d9c8',x+18,ry+9,w-36,1);
   });
+
+  /* 내 랭킹 자리 — 점수 내기의 재미를 위해 엔딩에 바로 보여 준다 */
+  let tagHead=null;
+  if(rankOnline() && rankRemoteOk){
+    tagHead = rankPosRemote>0 ? '명예의 전당 '+rankPosRemote+'위' : '명예의 전당 등록 완료';
+  }else{
+    const p=myRankPos();
+    if(p>0) tagHead='이 기기 랭킹 '+p+'위';
+  }
+  if(tagHead){
+    const tagY=ly+rows.length*11+5;
+    const nickTxt='· '+playerNick();
+    const fs1=7, fs2=6;
+    const headW=19+textW(tagHead,fs1);
+    const nickW=6+textW(nickTxt,fs2)+6;
+    const maxW=w-40;
+    const showNick=(headW+nickW)<=maxW;
+    const twW=Math.min(maxW, headW+(showNick?nickW:6));
+    const tx2=Math.round(cx-twW/2);
+    notch(ctx,tx2,tagY,twW,17,'rgba(34,49,127,0.86)',2);
+    pixelTrophy(ctx,tx2+7,tagY+5,'#ffd34d','#ffffff');
+    text(tagHead,tx2+18,tagY+5,fs1,'#ffffff');
+    if(showNick) text(nickTxt,tx2+headW,tagY+6,fs2,'#ffd6e6');
+  }
 
   // 결과 저장(오프스크린 캔버스 → 공유/다운로드)
   const rw=w-36;
   const sbx2=x+18, sby2=y+h-90;
   pixelButton(sbx2,sby2,0,rw,28,'결과 저장하기',hot,false,PB.pink);
   hot.push({id:'save',x:sbx2,y:sby2,w:rw,h:28});
-  // 다시 하기 / 타이틀로
-  const hw2=Math.floor((rw-8)/2), ry2=sby2+36;
+  // 다시 하기 / 🏆 랭킹 / 타이틀로
+  const bgap2=7, hw2=Math.floor((rw-bgap2*2)/3), ry2=sby2+36;
   pixelButton(sbx2,ry2,0,hw2,26,win?'다시 하기':'재도전',hot,false,PB.green);
   hot.push({id:'restart',x:sbx2,y:ry2,w:hw2,h:26});
-  pixelButton(sbx2+hw2+8,ry2,0,hw2,26,'타이틀로',hot,false,PB.cream);
-  hot.push({id:'title',x:sbx2+hw2+8,y:ry2,w:hw2,h:26});
+  const rbx=sbx2+hw2+bgap2;
+  pixelButton(rbx,ry2,0,hw2,26,'',hot,false,PB.cream);
+  const rfs=clamp(Math.round(26*0.42),8,12);
+  const rlw=textW('랭킹',rfs), rtw=7+3+rlw;
+  const rtx=Math.round(rbx+(hw2-rtw)/2);
+  pixelTrophy(ctx,rtx,Math.round(ry2+26/2-4),'#2b2540');
+  text('랭킹',rtx+10,Math.round(ry2+26/2-rfs/2),rfs,'#2b2540');
+  hot.push({id:'rankEnd',x:rbx,y:ry2,w:hw2,h:26});
+  pixelButton(sbx2+(hw2+bgap2)*2,ry2,0,hw2,26,'타이틀로',hot,false,PB.cream);
+  hot.push({id:'title',x:sbx2+(hw2+bgap2)*2,y:ry2,w:hw2,h:26});
   // 창 닫기(✕) = 타이틀로
   hot.push({id:'closeWin',x:x+6,y:y+6,w:26,h:20});
   drawToasts();
@@ -3212,7 +3728,7 @@ function buildResultCard(win){
   g.fillStyle='#8b8398'; g.font='700 20px Galmuri11, monospace';
   g.fillText(rank[1], CW/2, py+748);
   // 스탯 3칸
-  const boxes=[['점 수',fmtMoney(score)],['별',starsGot+'개'],['최고',fmtMoney(best)]];
+  const boxes=[['최종 점수',fmtMoney(score)],['별',starsGot+'개'],['최고',fmtMoney(best)]];
   const bwid=Math.floor((pw-140)/3);
   boxes.forEach(([k,v],i)=>{
     const bx=px+70+i*(bwid+12), by=py+790;
@@ -3224,9 +3740,12 @@ function buildResultCard(win){
     g.fillStyle=PAL.navy; g.font='700 40px Galmuri11, monospace';
     g.fillText(v, bx+bwid/2, by+56);
   });
+  // 점수 구성: 기본 → 남은 하트 보너스 → 최종
+  g.fillStyle='#6d6580'; g.font='700 20px Galmuri11, monospace';
+  g.fillText('기본 '+fmtMoney(baseScore)+'  ·  하트 보너스 '+heartBonusLabel(win?heartBonusRate:0)+(win?'':' (♥0)'), CW/2, py+916);
   // 날짜 · 난이도
   g.fillStyle='#6d6580'; g.font='700 24px Galmuri11, monospace';
-  g.fillText(resultStamp()+'  ·  '+modeCfg().label+' 모드', CW/2, py+940);
+  g.fillText(playerNick()+'  ·  '+resultStamp()+'  ·  '+modeCfg().label+' 모드', CW/2, py+952);
   // 제품 한 줄
   const keys=['canCider','saero','milkis','tams','letsbe','hot6'];
   let total=0; keys.forEach(k=>{ total+=ART.ents[k].width*3+16; });
@@ -3367,17 +3886,24 @@ function render(){
    ============================================================ */
 function toArt(e){
   const r=canvas.getBoundingClientRect();
+  if(!r.width||!r.height) return {x:-1e6,y:-1e6};
   let cx=e&&e.clientX, cy=e&&e.clientY;
   if((cx===undefined||cx===null) && e&&e.touches&&e.touches[0]){ cx=e.touches[0].clientX; cy=e.touches[0].clientY; }
+  if((cx===undefined||cx===null) && e&&e.changedTouches&&e.changedTouches[0]){ cx=e.changedTouches[0].clientX; cy=e.changedTouches[0].clientY; }
   if(typeof cx!=='number'||!isFinite(cx)) return {x:-1e6,y:-1e6};   // 좌표가 없는 이벤트는 어느 버튼도 누르지 않은 것으로 처리
   return {x:(cx-r.left)/r.width*W, y:(cy-r.top)/r.height*H};
 }
 function hit(id){ return hot.find(h=>h.id===id); }
 function inside(h,p){ return p.x>=h.x&&p.x<=h.x+h.w&&p.y>=h.y&&p.y<=h.y+h.h; }
 
+let _lastTapAt=0;
 function onPointerDown(e){
-  e.preventDefault();
+  if(e && e.cancelable) try{ e.preventDefault(); }catch(_){}
+  const nowTs=Date.now();
+  if(nowTs-_lastTapAt<60) return;
+  _lastTapAt=nowTs;
   Sfx.init(); Sfx.resume();
+  if(modalOpen()) return;                      // 닉네임·랭킹 창이 떠 있으면 게임 입력은 막는다
   const p=toArt(e);
   if(!isFinite(p.x)||!isFinite(p.y)) return;
   if(state==='title'){
@@ -3390,6 +3916,8 @@ function onPointerDown(e){
     }
     if(hit('start')&&inside(hit('start'),p)){ openModeSelect(); return; }
     if(hit('howto')&&inside(hit('howto'),p)){ state='howto'; Sfx.click(); return; }
+    if(hit('rankBtn')&&inside(hit('rankBtn'),p)){ openRankBoard(); return; }
+    if(hit('nickBtn')&&inside(hit('nickBtn'),p)){ openNickModal({}); return; }
     openModeSelect(); return;
   }
   if(state==='mode'){
@@ -3426,19 +3954,23 @@ function onPointerDown(e){
   if(state==='win'||state==='over'){
     if(hit('save')&&inside(hit('save'),p)){ saveResult(); return; }
     if(hit('restart')&&inside(hit('restart'),p)){ openModeSelect(); return; }
+    if(hit('rankEnd')&&inside(hit('rankEnd'),p)){ openRankBoard(); return; }
     if(hit('title')&&inside(hit('title'),p)){ goTitle(); return; }
     if(hit('closeWin')&&inside(hit('closeWin'),p)){ goTitle(); return; }
     return;
   }
 }
 
+canvas.addEventListener('touchstart',onPointerDown,{passive:false});
+canvas.addEventListener('pointerdown',onPointerDown,{passive:false});
+canvas.addEventListener('mousedown',onPointerDown);
 window.addEventListener('pointerdown',onPointerDown,{passive:false});
-if(!window.PointerEvent){
-  // PointerEvent가 없는 예전 iOS 사파리를 위한 백업 (두 번 처리되지 않게 둘 중 하나만 등록)
-  window.addEventListener('touchstart',onPointerDown,{passive:false});
-}
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 window.addEventListener('keydown',e=>{
+  if(modalOpen()){                             // 닉네임 입력 중에는 게임 키 입력을 멈춘다
+    if(e.code==='Escape'){ e.preventDefault(); closeModals(); }
+    return;
+  }
   if(state==='mode'){
     if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyA','KeyD'].includes(e.code)){
       e.preventDefault();
@@ -3632,14 +4164,9 @@ function bootGame(){
 }
 
 let booted=false;
-if(document.fonts && document.fonts.load){
-  Promise.race([
-    document.fonts.load('11px Galmuri11').then(()=>document.fonts.ready),
-    new Promise(r=>setTimeout(r,1800))
-  ]).then(bootGame).catch(bootGame);
-  setTimeout(bootGame, 3000);   // 폰트 쪽 프로미스가 영영 안 끝나는 경우에도 시작
-}else{
-  bootGame();
+bootGame();                     // iOS 미니앱(WKWebView): 폰트 대기 없이 즉시 시작
+if(document.fonts && document.fonts.ready){
+  document.fonts.ready.then(()=>{ try{ resize(); }catch(e){} }).catch(()=>{});
 }
 
 /* debug hooks for verification */
@@ -3875,6 +4402,23 @@ window.LR={
     g.fillStyle='#8b8398'; g.font='700 10px Galmuri11, monospace';
     g.fillText('탭 / 스페이스 = 점프 · 한 번 더 = 더블 점프', 48, CH-64);
   },
+  /* --- 🏆 랭킹 · 닉네임 · 하트 가중치 검증 훅 --- */
+  nick(){ return nickGet(); },
+  setNick(v){ return nickSet(v); },
+  playerNick(){ return playerNick(); },
+  ranks(){ return rankLocalAll(); },
+  rankSource(){ return rankOnline()?'supabase':'local'; },
+  clearRanks(){ try{ localStorage.removeItem('lotteRunnerRanks'); }catch(e){} return []; },
+  clearNick(){ try{ localStorage.removeItem('lotteRunnerNick'); localStorage.removeItem('lotteRunnerNickAsked'); }catch(e){} return ''; },
+  openRank(){ openRankBoard(); },
+  openNick(){ openNickModal({}); },
+  closeUI(){ closeModals(); },
+  modalOpen(){ return modalOpen(); },
+  heartBonus(){ return {base:baseScore, rate:heartBonusRate, pct:heartBonusPct(heartBonusRate), score, hearts}; },
+  setHearts(n){ hearts=clamp(Math.round(n)||0,0,3); return hearts; },
+  setScore(n){ score=Math.max(0,Math.round(n)||0); return score; },
+  overNow(){ if(state!=='playing') startGame(); hearts=1; hurtPlayer(); return state; },
+  submitRank(r){ rankSubmitted=false; finishRun(r==='over'?'over':'win'); return rankLocalAll(); },
   resize
 };
 </script>
