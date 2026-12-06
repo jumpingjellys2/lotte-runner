@@ -355,7 +355,8 @@ const Sfx = {
       if(this.muted) return false;
       if(!this.ac || this.ac.state==='closed') return false;
       if(document.hidden || document.visibilityState==='hidden') return false;
-      if(state!=='playing') return false;
+      // 타이틀·난이도·설명 화면에서도 메뉴 BGM이 흐른다 (엔딩·일시정지에서는 정지)
+      if(!(state==='playing'||state==='title'||state==='mode'||state==='howto')) return false;
       if(paused) return false;
       return true;
     }catch(e){ return false; }
@@ -2217,7 +2218,7 @@ function resetRun(){
   dist=0; prog=0; bonusProg=0; score=0; starsGot=0; hearts=3; fever=0; invuln=0;
   baseScore=0; heartBonusRate=0; rankSubmitted=false; rankPosRemote=0; rankRemoteOk=false;
   shake=0; flash=0; endTimer=0; ents=[]; parts=[]; floats=[]; toasts=[]; slow=0; icy=0;
-  boss=null; bossGate=null; bossDefeated=0; bullets=[]; eshots=[];
+  boss=null; bossGate=null; bossDefeated=0; bullets=[]; eshots=[]; bossDark=0;
   weapon={key:'base',timer:0}; attackCd=0; killFx=0; hitCombo=0;
   player={y:0,vy:0,jumps:0,grounded:true,spin:-1,pose:'run'};
   nextSpawn=70; nextCollect=110; canTick=0; demoMode=false; paused=false;
@@ -2406,6 +2407,7 @@ const WEAPONS={
   stamp:{key:'stamp',name:'칼퇴 결재도장', dmg:3, interval:0.44, spread:2, col:'#ff8fb0', dur:10}
 };
 let boss=null, bossGate=null, bossDefeated=0;
+let bossDark=0;               // 🌑 보스 등장 암전 0(밝음) ~ 1(어두움) — 부드럽게 보간
 let bullets=[], eshots=[], weapon={key:'base',timer:0};
 let attackCd=0, killFx=0, killFxX=0, killFxY=0, hitCombo=0;
 
@@ -2736,6 +2738,17 @@ function update(dt){
     if(prog>=1 && state==='playing'){ state='winning'; endTimer=0.0; }
 
     // HUD tick sound at time milestones
+  }
+
+  // 🌑 빌런 등장 연출: 보스가 서 있는 동안 화면이 서서히 어두워지고,
+  //    격파·퇴장하면 원래 밝기로 돌아온다 (등장 0.45초 · 복귀 0.5초)
+  {
+    const target = boss ? 1 : 0;
+    if(bossDark!==target){
+      const rate = (target>bossDark) ? (1/0.45) : (1/0.5);
+      bossDark = target>bossDark ? Math.min(target, bossDark + rate*dt)
+                                 : Math.max(target, bossDark - rate*dt);
+    }
   }
 
   if(state==='dying'){
@@ -3121,6 +3134,64 @@ function drawPlayer(){
 }
 
 /* ---------- 보스전 렌더 ---------- */
+/* ============================================================
+   🌑 빌런 등장 암전 — 배경(하늘·도시·바닥)에만 깔린다.
+   캐릭터·장애물·투사체·아이템·HP바/점수/버튼 위에는 그리지 않아
+   보스전 한가운데의 플레이 요소는 밝고 선명하게 남는다.
+   ============================================================ */
+function bossWarnT(){
+  if(!boss || !(boss.introTotal>0)) return 0;
+  const elapsed = boss.introTotal - boss.intro;     // 등장 경과 시간
+  if(!(elapsed>=0) || elapsed>=0.6) return 0;
+  const t = 1 - elapsed/0.6;
+  return t*t*(3-2*t);                              // smoothstep — 깜빡임 없는 부드러운 암전
+}
+function drawBossDark(){
+  const k = clamp(bossDark,0,1);
+  if(k<=0.002) return;
+  const gy = groundY;
+  // 1) 차가운 네이비 기본 암전 — 낮·저녁 어느 시간대든 보스전 긴장감이 살아난다
+  ctx.fillStyle='rgba(5,9,28,'+(0.38*k).toFixed(3)+')';
+  ctx.fillRect(0,0,W,H);
+  // 2) 하늘 쪽이 더 무겁게 내려앉는 세로 그라데이션
+  const top=ctx.createLinearGradient(0,0,0,gy);
+  top.addColorStop(0,'rgba(3,5,20,'+(0.16*k).toFixed(3)+')');
+  top.addColorStop(0.7,'rgba(4,8,26,'+(0.07*k).toFixed(3)+')');
+  top.addColorStop(1,'rgba(4,8,26,0)');
+  ctx.fillStyle=top; ctx.fillRect(0,0,W,gy);
+  // 3) 가장자리 비네트 — 가운데(플레이어·보스)는 상대적으로 밝게 남긴다
+  const cx=W*0.5, cy=gy-30, r=Math.max(W*0.86,H*0.66);
+  const vig=ctx.createRadialGradient(cx,cy,r*0.22,cx,cy,r);
+  vig.addColorStop(0,'rgba(2,4,14,0)');
+  vig.addColorStop(0.55,'rgba(2,4,14,'+(0.06*k).toFixed(3)+')');
+  vig.addColorStop(1,'rgba(1,2,8,'+(0.34*k).toFixed(3)+')');
+  ctx.fillStyle=vig; ctx.fillRect(0,0,W,H);
+  // 4) 등장 직후 0.6초 — 붉은 경고 기운이 가장자리에 번졌다 잦아든다(점멸 없음)
+  const warn=bossWarnT();
+  if(warn>0.002){
+    const rg=ctx.createRadialGradient(cx,cy,r*0.16,cx,cy,r);
+    rg.addColorStop(0,'rgba(150,18,34,0)');
+    rg.addColorStop(0.7,'rgba(150,18,34,'+(0.12*warn).toFixed(3)+')');
+    rg.addColorStop(1,'rgba(196,28,44,'+(0.36*warn).toFixed(3)+')');
+    ctx.fillStyle=rg; ctx.fillRect(0,0,W,H);
+  }
+  // 5) 바닥에 깔리는 짙은 그림자 — 캐릭터가 바닥에서 떠 보이게
+  const floor=ctx.createLinearGradient(0,gy,0,H);
+  floor.addColorStop(0,'rgba(2,4,14,'+(0.10*k).toFixed(3)+')');
+  floor.addColorStop(1,'rgba(2,4,14,'+(0.30*k).toFixed(3)+')');
+  ctx.fillStyle=floor; ctx.fillRect(0,gy,W,H-gy);
+  // 6) 플레이어·보스 뒤 은은한 역광 — 어두운 배경에서 실루엣이 떠 보이게
+  const halo=(x,y,rad,col,a0)=>{
+    const g=ctx.createRadialGradient(x,y,1,x,y,rad);
+    g.addColorStop(0,'rgba('+col+','+(a0*k).toFixed(3)+')');
+    g.addColorStop(0.55,'rgba('+col+','+(a0*0.45*k).toFixed(3)+')');
+    g.addColorStop(1,'rgba('+col+',0)');
+    ctx.fillStyle=g; ctx.fillRect(x-rad,y-rad,rad*2,rad*2);
+  };
+  halo(playerX+9, gy-player.y-16, 34, '150,240,210', 0.13);
+  if(boss) halo(boss.x+boss.w/2, boss.y+boss.h*0.46, Math.max(54, boss.h*1.05), '168,222,255', 0.20);
+}
+
 function drawBoss(){
   if(!boss) return;
   const b=boss;
@@ -4043,6 +4114,7 @@ function render(){
     drawEnding(false);
   }else{
     drawScene();
+    drawBossDark();            // 🌑 배경 위·캐릭터 아래: 보스 등장 암전
     ents.forEach(drawEntity);
     if(boss) drawBoss();
     drawBullets();
@@ -4218,6 +4290,22 @@ window.addEventListener('keydown',e=>{
   }
 },{passive:false});
 window.addEventListener('touchmove',e=>{ if(e.target===canvas) e.preventDefault(); },{passive:false});
+
+/* ---------- 메인(타이틀) 화면 BGM ----------
+   페이지 진입 즉시 재생을 시도하고, 브라우저 자동재생 정책에 막히면
+   타이틀에서 첫 터치/클릭/키 입력이 들어오는 순간 바로 시작한다. */
+function startTitleBgm(){
+  try{
+    Sfx.init();                                  // 진입 시점엔 AudioContext가 없어 먼저 만든다
+    if(!Sfx.bgmWanted()) return;                 // 음소거·탭 숨김·엔딩 화면이면 syncBgm에 맡긴다
+    Sfx.resume();
+    Sfx.startBgm('drive');
+  }catch(e){}
+}
+['pointerdown','touchstart','mousedown','click','keydown'].forEach(t=>{
+  window.addEventListener(t,startTitleBgm,{passive:true});
+});
+try{ startTitleBgm(); }catch(e){}                 // 진입 즉시 시도(정책상 막히면 첫 제스처에서)
 document.addEventListener('visibilitychange',()=>{
   lastTs=0;                                  // 돌아왔을 때 dt가 튀지 않게
   if(document.hidden){
